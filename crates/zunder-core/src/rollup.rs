@@ -9,8 +9,10 @@
 //!   dropped subtasks decide nothing: whether the parent is dropped too or
 //!   still holds work of its own stays with the owner.
 //!
-//! The rules react to status changes of subtasks only, so a status a person
-//! chose stays: a parent that is `blocked`, waits on an answer
+//! The rules react to status changes of existing subtasks only: a subtask
+//! created (or restored) by the push changes nothing, so an import or a
+//! subtask added as already done leaves its parent as it is. And a status a
+//! person chose stays: a parent that is `blocked`, waits on an answer
 //! (`feedback`), sits in `review` or is already closed is left alone, a
 //! reopened subtask does not reopen a closed parent, and a push that writes
 //! the parent's status itself decides that status. Each rule climbs one
@@ -66,7 +68,10 @@ impl RollupBefore {
                 continue;
             };
             let status = child.task_status();
-            if before == Some(status) {
+            let Some(before) = before else {
+                continue; // new or restored: no change of an existing subtask
+            };
+            if before == status {
                 continue; // written, but not changed
             }
             let Some(parent_id) = child.parent_id() else {
@@ -198,11 +203,17 @@ mod tests {
     }
 
     #[test]
-    fn a_new_subtask_in_progress_starts_the_parent() {
+    fn new_subtasks_change_nothing() {
+        // As an import writes a tree push by push: open, then a done leaf.
         let mut w = World::new();
-        let p = w.task("P", TaskStatus::Open, None);
-        w.task("A", TaskStatus::InProgress, Some(p));
+        let p = w.task("P", TaskStatus::InProgress, None);
+        let q = w.task("Q", TaskStatus::Open, Some(p));
+        w.task("A", TaskStatus::Done, Some(q));
+        assert_eq!(w.status(q), TaskStatus::Open);
         assert_eq!(w.status(p), TaskStatus::InProgress);
+        let r = w.task("R", TaskStatus::Open, None);
+        w.task("B", TaskStatus::InProgress, Some(r));
+        assert_eq!(w.status(r), TaskStatus::Open);
     }
 
     #[test]

@@ -245,8 +245,8 @@ function Card(props: {
   let ref: HTMLLIElement | undefined;
   const [subtasksOpen, setSubtasksOpen] = createSignal(false);
   // Work has started below while the task itself still sits in open. The server starts the parent
-  // when a subtask starts (zunder_core::rollup); this offer covers what it leaves alone (e.g. a
-  // tree pushed at once, or work started further down while the level between is blocked).
+  // when an existing subtask starts (zunder_core::rollup); this offer covers what it leaves alone
+  // (e.g. a tree created or imported as it is, or a level between that is blocked).
   const readyToStart = () =>
     props.task.status === "open" &&
     taskIndex()

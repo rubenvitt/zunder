@@ -609,7 +609,8 @@ function subtasksBefore(ops: Op[]): Map<string, string> {
 }
 
 /**
- * The parent follows its subtasks (zunder_core::rollup): a subtask going into work starts an
+ * The parent follows its subtasks (zunder_core::rollup): only existing subtasks count (new ones
+ * change nothing); a subtask going into work starts an
  * open parent, closing the last open one (at least one done) completes an open or running
  * parent; a parent whose status the push wrote keeps it. Repeats one level up like the
  * server's own pushes (a recurring parent completed here gets no next instance in the mock).
@@ -623,7 +624,7 @@ function followSubtasks(before: Map<string, string>) {
       if (!e || e.fields.deleted?.value === true) continue;
       const status = String(e.fields.status?.value ?? "open");
       const parentId = typeof e.fields.parent_id?.value === "string" ? e.fields.parent_id.value : null;
-      if (was === status || !parentId || written.has(parentId) || next.has(parentId) || !alive("task", parentId)) continue;
+      if (!was || was === status || !parentId || written.has(parentId) || next.has(parentId) || !alive("task", parentId)) continue;
       const parentStatus = String(state.get(key("task", parentId))!.fields.status?.value ?? "open");
       const children = [...state.values()].filter((c) => c.entity === "task" && c.fields.parent_id?.value === parentId && c.fields.deleted?.value !== true);
       const childStatus = (c: Entity) => String(c.fields.status?.value ?? "open");
