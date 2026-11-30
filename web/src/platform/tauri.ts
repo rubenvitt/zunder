@@ -13,6 +13,7 @@
 // server with the stored token. Token management and the other server
 // settings need a browser session and are not available in the app.
 
+import { fileIdOf, sniffImageMime } from "../files";
 import { MemoryLocalStore } from "../sync/local-store";
 import { asFlameResult, HttpError, NetworkError, type ApiClient, type SubscriptionHandlers, type SyncTransport } from "../sync/transport";
 import type {
@@ -49,6 +50,7 @@ import type {
   TimingProject,
   TimingSettings,
   TimingSettingsUpdate,
+  UploadedFile,
   Warning,
 } from "../sync/types";
 
@@ -161,8 +163,11 @@ export const EVENTS = {
 
 export type UnlistenFn = () => void;
 
+/** Named arguments, or raw bytes as the whole IPC body (no JSON). */
+export type InvokeArgs = Record<string, unknown> | Uint8Array;
+
 export interface TauriBackend {
-  invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
+  invoke<T>(cmd: string, args?: InvokeArgs): Promise<T>;
   listen<T>(event: string, handler: (event: { payload: T }) => void): Promise<UnlistenFn>;
 }
 
@@ -277,7 +282,7 @@ export class TauriApp {
     }
   }
 
-  private async call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  private async call<T>(cmd: string, args?: InvokeArgs): Promise<T> {
     try {
       return await this.backend.invoke<T>(cmd, args);
     } catch (err) {
@@ -351,6 +356,16 @@ export class TauriApp {
     return this.call("goal_hours", { week: week ?? null });
   }
 
+  /** Uploads an image's bytes through the app (`POST /api/files`); offline `network`. */
+  fileUpload(bytes: Uint8Array): Promise<UploadedFile> {
+    return this.call("file_upload", bytes);
+  }
+
+  /** The bytes of a stored image (`GET /api/files/{id}`), as raw IPC answer. */
+  fileGet(id: string): Promise<ArrayBuffer> {
+    return this.call("file_get", { id });
+  }
+
   appInfo(): Promise<AppInfo> {
     return this.call("app_info");
   }
@@ -393,6 +408,8 @@ export interface TauriHooks {
 
 export class TauriTransport implements SyncTransport, ApiClient {
   private cursor = 0;
+  /** Blob URLs of stored images, per file ID (the bytes never change). */
+  private readonly images = new Map<string, Promise<string>>();
 
   constructor(
     private readonly app: TauriApp,
@@ -545,6 +562,26 @@ export class TauriTransport implements SyncTransport, ApiClient {
 
   goalHours(week?: string): Promise<GoalHours> {
     return this.app.goalHours(week);
+  }
+
+  async uploadFile(data: Blob): Promise<UploadedFile> {
+    return this.app.fileUpload(new Uint8Array(await data.arrayBuffer()));
+  }
+
+  fileSrc(url: string): Promise<string> {
+    const id = fileIdOf(url);
+    if (!id) return Promise.reject(new AppCommandError("not_found", "Kein gespeichertes Bild."));
+    let src = this.images.get(id);
+    if (!src) {
+      src = this.app.fileGet(id).then((buffer) => {
+        const bytes = new Uint8Array(buffer);
+        return URL.createObjectURL(new Blob([bytes], { type: sniffImageMime(bytes) ?? "application/octet-stream" }));
+      });
+      // A failure (offline) is not kept: the next attempt asks again.
+      src.catch(() => this.images.delete(id));
+      this.images.set(id, src);
+    }
+    return src;
   }
 
   calendarSettings(): Promise<CalendarSettings> {

@@ -23,6 +23,7 @@ use crate::app::{
 use crate::auth::{Principal, PrincipalKind};
 use crate::calendar::{CalendarSettings, CreatedCalendarFeed};
 use crate::error::{AppError, AppResult};
+use crate::files::{self, FileInfo};
 use crate::flame::{self, FlameOutcome};
 use crate::focus::{FocusSettings, FocusUpdate};
 use crate::intake::{ChannelInfo, CreatedChannel};
@@ -83,6 +84,11 @@ pub fn routes() -> Router<App> {
         .route("/jev", get(jev_status))
         .route("/pr-status", post(pr_status))
         .route("/goal-hours", get(goal_hours))
+        .route(
+            "/files",
+            post(upload_file).layer(DefaultBodyLimit::max(files::MAX_FILE_BYTES)),
+        )
+        .route("/files/{id}", get(get_file))
         .route(
             "/tasks/{id}/suggestion",
             get(task_suggestion).post(suggest_task),
@@ -525,6 +531,51 @@ async fn eval_jev(
 #[serde(deny_unknown_fields)]
 struct PrStatusBody {
     urls: Vec<String>,
+}
+
+/// Stores a pasted image (raw bytes as body; the type comes from the bytes).
+async fn upload_file(
+    State(app): State<App>,
+    principal: Principal,
+    body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>,
+) -> AppResult<(StatusCode, Json<FileInfo>)> {
+    let bytes = body.map_err(|rejection| {
+        if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            AppError::PayloadTooLarge(format!(
+                "Das Bild ist zu groß (höchstens {} MB).",
+                files::MAX_FILE_BYTES / (1024 * 1024)
+            ))
+        } else {
+            AppError::bad_request(rejection.body_text())
+        }
+    })?;
+    let info = app.store_file(principal.user_id, bytes.to_vec()).await?;
+    Ok((StatusCode::CREATED, Json(info)))
+}
+
+/// A stored image. Its ID is the hash of its bytes, so it never changes:
+/// the browser may keep it (privately) for good.
+async fn get_file(
+    State(app): State<App>,
+    principal: Principal,
+    Path(id): Path<String>,
+) -> AppResult<Response> {
+    let (mime, data) = app.file(principal.user_id, id).await?;
+    let mut response = data.into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_str(&mime).map_err(|e| AppError::Internal(e.into()))?,
+    );
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=31536000, immutable"),
+    );
+    headers.insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
+    Ok(response)
 }
 
 /// Status of the GitHub PRs behind the given links.

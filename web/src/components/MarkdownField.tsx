@@ -9,6 +9,7 @@
 
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { isClosed } from "../sync/derived";
+import { imageHost, uploadingImages } from "../state/images";
 import { taskIndex } from "../state/store";
 import { openTask } from "../state/ui";
 import type { Editor, TaskRefs, ToolbarCommand } from "./editor/tiptap";
@@ -110,6 +111,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
         },
         onEscape: revert,
         taskRefs,
+        images: imageHost,
         onSubmit: () => {
           commit();
           ed.commands.blur();
@@ -156,7 +158,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
   return (
     <div ref={wrapper} class={`md-field ${props.class ?? ""}`} classList={{ focused: focused(), source: source(), empty: !stored() && !focused() }}>
       <Show when={source()}>
-        <TextField multiline autosize class="md-source mono" label={props.label} value={props.value} placeholder={props.placeholder} onCommit={props.onCommit} />
+        <TextField multiline autosize pasteImages class="md-source mono" label={props.label} value={props.value} placeholder={props.placeholder} onCommit={props.onCommit} />
       </Show>
       {/* The editor owns the host's children: nothing else may render into it. */}
       <div
@@ -197,6 +199,11 @@ export function MarkdownField(props: MarkdownFieldProps) {
               </button>
             )}
           </For>
+        </Show>
+        <Show when={uploadingImages() > 0}>
+          <span class="md-uploading" role="status">
+            Bild wird hochgeladen …
+          </span>
         </Show>
         <span class="spacer" />
         <button

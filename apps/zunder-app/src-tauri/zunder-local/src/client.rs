@@ -63,6 +63,12 @@ impl HttpClient {
     }
 
     async fn send<T: DeserializeOwned>(&self, request: reqwest::RequestBuilder) -> Result<T> {
+        let bytes = self.send_raw(request).await?;
+        serde_json::from_slice(&bytes).map_err(|e| Error::Protocol(e.to_string()))
+    }
+
+    /// Sends with the token and returns the body of a successful answer.
+    async fn send_raw(&self, request: reqwest::RequestBuilder) -> Result<Vec<u8>> {
         let response = request
             .bearer_auth(&self.remote.api_token)
             .send()
@@ -87,7 +93,36 @@ impl HttpClient {
                 },
             });
         }
-        serde_json::from_slice(&bytes).map_err(|e| Error::Protocol(e.to_string()))
+        Ok(bytes.to_vec())
+    }
+}
+
+/// Images pasted into the web UI (contract 3, `/api/files`): the webview
+/// may not load them from the server itself.
+impl HttpClient {
+    /// `POST /api/files` with the raw bytes; answer unchanged
+    /// (`{id, url, mime, size}`). The server checks the type and size.
+    pub async fn upload_file(&self, bytes: Vec<u8>) -> Result<serde_json::Value> {
+        let request = self
+            .http
+            .post(self.url("api/files")?)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(bytes);
+        self.send(request).await
+    }
+
+    /// `GET /api/files/{id}`: the image's bytes. An ID that is not a file ID
+    /// (64 lowercase hex digits) never reaches the server.
+    pub async fn file(&self, id: &str) -> Result<Vec<u8>> {
+        if id.len() != 64 || !id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(Error::Server {
+                status: 404,
+                code: "not_found".into(),
+                message: "Datei nicht gefunden".into(),
+            });
+        }
+        self.send_raw(self.http.get(self.url(&format!("api/files/{id}"))?))
+            .await
     }
 }
 
@@ -396,6 +431,35 @@ mod tests {
 
         let err = client.flame(id, FlameAction::Stop).await.unwrap_err();
         assert_eq!(err.code(), "unauthorized");
+    }
+
+    #[tokio::test]
+    async fn files_upload_and_download_with_the_token() {
+        let id = "ab".repeat(32);
+        let (url, seen) = canned(vec![
+            (
+                201,
+                r#"{"id":"x","url":"/api/files/x","mime":"image/png","size":3}"#,
+            ),
+            (200, "raw"),
+        ]);
+        let client = client(&url);
+
+        let info = client.upload_file(b"png".to_vec()).await.unwrap();
+        assert_eq!(info["mime"], "image/png");
+        let request = seen.recv().unwrap();
+        assert_eq!(request.request_line, "POST /zunder/api/files HTTP/1.1");
+        assert_eq!(request.authorization.as_deref(), Some("Bearer zt_secret"));
+
+        assert_eq!(client.file(&id).await.unwrap(), b"raw");
+        assert_eq!(
+            seen.recv().unwrap().request_line,
+            format!("GET /zunder/api/files/{id} HTTP/1.1")
+        );
+
+        // Anything else never reaches the server.
+        let err = client.file("../tokens").await.unwrap_err();
+        assert!(matches!(err, Error::Server { status: 404, .. }), "{err:?}");
     }
 
     #[tokio::test]

@@ -27,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008_suggestions.sql"),
     include_str!("../migrations/0009_client_refs.sql"),
     include_str!("../migrations/0010_goals.sql"),
+    include_str!("../migrations/0011_files.sql"),
 ];
 
 /// The schema version this binary expects.
@@ -716,6 +717,38 @@ pub fn delete_settings(conn: &Connection, prefix: &str) -> anyhow::Result<usize>
         "DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1",
         [prefix],
     )?)
+}
+
+// ----- files (pasted images) -----------------------------------------------------
+
+/// Stores a file unless the owner has it already (same ID = same bytes).
+/// Returns whether it was new.
+pub fn insert_file(
+    conn: &Connection,
+    owner: Uuid,
+    id: &str,
+    mime: &str,
+    data: &[u8],
+    now: i64,
+) -> anyhow::Result<bool> {
+    let size = i64::try_from(data.len())?;
+    let inserted = conn.execute(
+        "INSERT OR IGNORE INTO files (owner_id, id, mime, size, data, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![owner.to_string(), id, mime, size, data, now],
+    )?;
+    Ok(inserted > 0)
+}
+
+/// A stored file's media type and bytes.
+pub fn file(conn: &Connection, owner: Uuid, id: &str) -> anyhow::Result<Option<(String, Vec<u8>)>> {
+    Ok(conn
+        .query_row(
+            "SELECT mime, data FROM files WHERE owner_id = ?1 AND id = ?2",
+            params![owner.to_string(), id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
 }
 
 // ----- API tokens -------------------------------------------------------------
@@ -1664,7 +1697,7 @@ mod tests {
         let v: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 10);
+        assert_eq!(v, SCHEMA_VERSION);
 
         let ops: i64 = conn
             .query_row("SELECT count(*) FROM ops WHERE seq = 7", [], |r| r.get(0))

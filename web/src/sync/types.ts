@@ -678,3 +678,13 @@ export interface JevEval {
   place: JevEvalQuestion;
   cases: JevEvalRow[];
 }
+
+/** Answer of `POST /api/files`: a stored image (pasted screenshot). */
+export interface UploadedFile {
+  /** SHA-256 of the bytes, lowercase hex. */
+  id: string;
+  /** `/api/files/<id>`, the reference written into Markdown. */
+  url: string;
+  mime: string;
+  size: number;
+}

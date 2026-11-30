@@ -21,7 +21,9 @@ import { isTransient, isUnauthorized, NetworkError } from "../src/sync/transport
 import type { FocusSettings, FocusSettingsUpdate, Op, Rejection } from "../src/sync/types";
 import { op } from "./helpers";
 
-type Args = Record<string, unknown> | undefined;
+type Args = Record<string, unknown> | Uint8Array | undefined;
+
+const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /**
  * Stand-in for the Tauri app: the command and event contract of
@@ -48,7 +50,7 @@ class FakeApp implements TauriBackend {
   failures = new Map<string, unknown>();
   private listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
 
-  async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  async invoke<T>(cmd: string, args?: Record<string, unknown> | Uint8Array): Promise<T> {
     this.calls.push({ cmd, args });
     if (this.failures.has(cmd)) {
       const failure = this.failures.get(cmd);
@@ -58,7 +60,13 @@ class FakeApp implements TauriBackend {
     return this.handle(cmd, args) as T;
   }
 
-  private handle(cmd: string, args: Args): unknown {
+  private handle(cmd: string, raw: Args): unknown {
+    if (cmd === "file_upload") {
+      if (!(raw instanceof Uint8Array)) throw "file_upload expects raw bytes";
+      return { id: "f".repeat(64), url: `/api/files/${"f".repeat(64)}`, mime: "image/png", size: raw.length };
+    }
+    if (cmd === "file_get") return PNG_HEAD.buffer.slice(0);
+    const args = raw instanceof Uint8Array ? undefined : raw;
     switch (cmd) {
       case "local_snapshot":
         return this.snapshot();
@@ -256,6 +264,32 @@ describe("TauriTransport", () => {
     ]);
   });
 
+  it("uploads pasted images as raw bytes and shows stored ones as blob URLs", async () => {
+    const uploaded = await transport.uploadFile(new Blob([PNG_HEAD], { type: "image/png" }));
+    expect(uploaded.url).toBe(`/api/files/${"f".repeat(64)}`);
+    const upload = fake.calls.at(-1)!;
+    expect(upload.cmd).toBe("file_upload");
+    expect(upload.args).toEqual(PNG_HEAD);
+
+    const src = await transport.fileSrc(uploaded.url);
+    expect(src).toMatch(/^blob:/);
+    expect(fake.calls.at(-1)).toEqual({ cmd: "file_get", args: { id: "f".repeat(64) } });
+    // Kept: the bytes behind an ID never change.
+    expect(await transport.fileSrc(uploaded.url)).toBe(src);
+    expect(fake.calls.filter((c) => c.cmd === "file_get")).toHaveLength(1);
+
+    // Only stored images, nothing else is fetched through the app.
+    await expect(transport.fileSrc("https://example.com/x.png")).rejects.toThrow();
+    expect(fake.calls.filter((c) => c.cmd === "file_get")).toHaveLength(1);
+  });
+
+  it("asks again for an image that failed to load (offline)", async () => {
+    const url = `/api/files/${"a".repeat(64)}`;
+    fake.failures.set("file_get", { code: "network", message: "Server nicht erreichbar: dns" });
+    await expect(transport.fileSrc(url)).rejects.toBeInstanceOf(NetworkError);
+    expect(await transport.fileSrc(url)).toMatch(/^blob:/);
+  });
+
   it("surfaces server errors of proxied calls with their German message", async () => {
     fake.failures.set("flame_stop", { code: "server", message: "Server-Fehler (409): Keine laufende Flamme" });
     await expect(transport.flame("t1", "stop")).rejects.toThrow("Server-Fehler (409): Keine laufende Flamme");
@@ -329,7 +363,7 @@ describe("SyncEngine on top of the Tauri app", () => {
     engine.change([{ entity: "task", id: "n1", fields: { title: "In der App erfasst" } }]);
     await flush();
     const apply = fake.calls.find((c) => c.cmd === "local_apply");
-    const ops = apply?.args?.ops as Op[];
+    const ops = (apply?.args as Record<string, unknown> | undefined)?.ops as Op[];
     expect(ops.map((o) => o.field)).toEqual(["title"]);
     expect(ops[0]!.hlc.endsWith(":app-0123456789ab")).toBe(true);
     expect(engine.pendingOps).toHaveLength(0);

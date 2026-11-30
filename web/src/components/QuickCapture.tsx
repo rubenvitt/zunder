@@ -1,11 +1,13 @@
-import { createMemo, createSignal, createUniqueId, For, onMount, Show, untrack } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { captureContext } from "../capture/context";
 import { parseCapture, slugify } from "../capture/parse";
+import { IMAGE_ALT, imageMarkdown, imagesFrom } from "../files";
 import { formatDue, localDate, parseDue } from "../sync/dates";
 import { isCrowded } from "../sync/dayload";
 import { isDevLocation } from "../sync/derived";
 import { CAPTURE_SHORTHAND, COMMITMENT_QUESTION, crowdedPickHint, describeRecurrence, FOR_WHOM_HINTS, FOR_WHOM_LABELS, locationLabel, waitingLabel, WEIGHT_HINTS, WEIGHT_LABELS } from "../labels";
 import { createTask, selfCommitted, shorten } from "../state/actions";
+import { uploadImage } from "../state/images";
 import { route } from "../state/router";
 import { dueCountOn } from "../state/selectors";
 import { areaList, data, now, projectList } from "../state/store";
@@ -31,6 +33,13 @@ export function ShorthandList(props: { id?: string; class?: string; hidden?: boo
   );
 }
 
+/** A pasted image in quick capture: preview right away, `url` once stored. */
+interface CaptureImage {
+  key: string;
+  preview: string;
+  url: string | null;
+}
+
 export function QuickCapture() {
   const [text, setText] = createSignal("");
   const helpId = createUniqueId();
@@ -44,6 +53,33 @@ export function QuickCapture() {
     ),
   );
   let input: HTMLInputElement | undefined;
+  // Pasted screenshots: uploaded right away, written into the description on save.
+  const [images, setImages] = createSignal<CaptureImage[]>([]);
+  const uploading = () => images().some((i) => !i.url);
+  const ready = () => (!!text().trim() || images().some((i) => i.url)) && !uploading();
+
+  function pasteImages(e: ClipboardEvent): void {
+    const files = imagesFrom(e.clipboardData);
+    if (files.length === 0) return;
+    e.preventDefault();
+    for (const file of files) {
+      const key = createUniqueId();
+      const preview = URL.createObjectURL(file);
+      setImages((list) => [...list, { key, preview, url: null }]);
+      uploadImage(file).then(
+        (url) => setImages((list) => list.map((i) => (i.key === key ? { ...i, url } : i))),
+        () => removeImage(key),
+      );
+    }
+  }
+
+  function removeImage(key: string): void {
+    const image = images().find((i) => i.key === key);
+    if (image) URL.revokeObjectURL(image.preview);
+    setImages((list) => list.filter((i) => i.key !== key));
+    input?.focus();
+  }
+  onCleanup(() => images().forEach((i) => URL.revokeObjectURL(i.preview)));
 
   const structure = createMemo(() => ({
     areas: areaList().filter((a) => a.state === "active"),
@@ -92,12 +128,15 @@ export function QuickCapture() {
   }
 
   function submit() {
-    const raw = text().trim();
-    if (!raw) return;
+    if (!ready()) return;
+    const urls = images().flatMap((i) => (i.url ? [i.url] : []));
     const result = parsed();
     const location = target();
+    // A screenshot alone is enough to capture; the title says what it is.
+    const title = result.title.trim() || (urls.length > 1 ? "Screenshots" : IMAGE_ALT);
+    const description = urls.map((url) => imageMarkdown(url)).join("\n\n") || undefined;
     // Quick capture only creates root tasks, so a rhythm is always allowed (contract 2.5).
-    const id = createTask({ title: result.title, location, due: result.due, remind_at: result.remind_at, recurrence: result.recurrence, weight: result.weight, for_whom: result.for_whom, waiting_on: result.waiting_on });
+    const id = createTask({ title, description, location, due: result.due, remind_at: result.remind_at, recurrence: result.recurrence, weight: result.weight, for_whom: result.for_whom, waiting_on: result.waiting_on });
     if (!id) return;
     // "Zugesagt oder selbst verpflichtet?" (contract 5.1), outside dev projects like the chips.
     // A task that already waits on someone is handed back and no open commitment: no question.
@@ -109,7 +148,7 @@ export function QuickCapture() {
         {
           label: "Selbst verpflichtet",
           run: () => {
-            if (selfCommitted(id)) toast(`„${shorten(result.title)}“ ist für dich. ${FOR_WHOM_HINTS.mich}.`);
+            if (selfCommitted(id)) toast(`„${shorten(title)}“ ist für dich. ${FOR_WHOM_HINTS.mich}.`);
           },
         },
       ]);
@@ -133,7 +172,7 @@ export function QuickCapture() {
           ref={input}
           class="capture-input"
           name="capture"
-          placeholder="Neue Aufgabe … z. B. „Zahnarzt anrufen morgen 9:00 #gesundheit“"
+          placeholder="Neue Aufgabe … z. B. „Zahnarzt anrufen morgen 9:00 #gesundheit“ (Screenshots mit ⌘/Strg+V)"
           autocomplete="off"
           autocorrect="off"
           spellcheck={false}
@@ -142,6 +181,7 @@ export function QuickCapture() {
             setText(e.currentTarget.value);
             if (!e.currentTarget.value.trim()) setRhythmDismissed(false);
           }}
+          onPaste={pasteImages}
           onKeyDown={(e) => {
             if (e.key === "Tab" && suggestions().length > 0) {
               e.preventDefault();
@@ -240,6 +280,23 @@ export function QuickCapture() {
             </Show>
           </Show>
         </div>
+        <Show when={images().length > 0}>
+          <ul class="capture-images" aria-label="Eingefügte Bilder">
+            <For each={images()}>
+              {(image) => (
+                <li classList={{ uploading: !image.url }}>
+                  <img src={image.preview} alt={IMAGE_ALT} />
+                  <Show when={!image.url}>
+                    <span class="capture-image-status">lädt …</span>
+                  </Show>
+                  <button type="button" class="chip-clear" title="Bild entfernen" aria-label="Bild entfernen" onClick={() => removeImage(image.key)}>
+                    <Icon name="x" size={10} />
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
         <ShorthandList id={helpId} class="capture-help" hidden={!captureHelpShown()} />
         <Show when={suggestions().length > 0}>
           <ul class="suggestions">
@@ -258,7 +315,7 @@ export function QuickCapture() {
           <button type="button" class="btn btn-ghost" onClick={() => setCaptureOpen(false)}>
             Abbrechen
           </button>
-          <button type="submit" class="btn btn-primary" disabled={!text().trim()}>
+          <button type="submit" class="btn btn-primary" disabled={!ready()}>
             Erfassen <kbd aria-hidden="true">↵</kbd>
           </button>
         </div>

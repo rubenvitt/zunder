@@ -26,6 +26,7 @@ pub mod calendar;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod files;
 pub mod flame;
 pub mod flame_backfill;
 pub mod focus;

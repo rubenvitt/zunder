@@ -14,7 +14,8 @@
 // format {"error":{"code","message"}}, CSRF header X-Zunder-Client: web for
 // state-changing requests, snapshot with created_hlc/op_id, history entries with
 // source/received_at, flame responses (409 without a running flame), token rules,
-// "Erst für dich" settings (/api/settings/focus, reset with the seed), Jev settings
+// "Erst für dich" settings (/api/settings/focus, reset with the seed), pasted images
+// (/api/files, by SHA-256 like the server), Jev settings
 // and proposals (/api/jev, /api/settings/jev, /api/tasks/{id}/suggestion: a fixed answer,
 // glut / für mich / for inbox tasks the first active project outside the private areas;
 // "eindeutig" in the title makes the weight sure (0.95, set by the UI itself); 409 for
@@ -32,7 +33,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createId } from "@paralleldrive/cuid2";
 import { nextOccurrence, type MockRecurrence } from "./mock-recurrence.ts";
 import { recurrenceProblem } from "./mock-recurrence-shape.ts";
@@ -903,6 +904,17 @@ function mockPrStatuses(urls: string[]): Record<string, unknown> {
   return out;
 }
 
+/** Stored images (pasted screenshots), by SHA-256 hex; kept across resets like the server keeps them. */
+const files = new Map<string, { mime: string; bytes: Buffer }>();
+
+function mockImageMime(bytes: Buffer): string | null {
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
+  if (bytes.subarray(0, 4).toString("latin1") === "GIF8") return "image/gif";
+  if (bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  return null;
+}
+
 function send(res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) {
   const data = body === undefined ? "" : JSON.stringify(body);
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
@@ -1287,6 +1299,26 @@ const server = createServer(async (req, res) => {
           if (Array.isArray(projects) && projects.length > 0) goals[e.id] = 210;
         }
         return send(res, 200, { week: week || "2026-W48", status: "ok", goals });
+      }
+      if (path === "/api/files" && method === "POST") {
+        // Pasted images (contract 3): raw bytes, type from the bytes, ID = SHA-256 hex.
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const bytes = Buffer.concat(chunks);
+        if (bytes.length === 0) return error(res, 400, "invalid_request", "Die Datei ist leer.");
+        if (bytes.length > 20 * 1024 * 1024) return error(res, 413, "payload_too_large", "Das Bild ist zu groß (höchstens 20 MB).");
+        const mime = mockImageMime(bytes);
+        if (!mime) return error(res, 400, "invalid_value", "Nur Bilder (PNG, JPEG, GIF, WebP) lassen sich hochladen.");
+        const id = createHash("sha256").update(bytes).digest("hex");
+        files.set(id, { mime, bytes });
+        return send(res, 201, { id, url: `/api/files/${id}`, mime, size: bytes.length });
+      }
+      m = /^\/api\/files\/([0-9a-f]{64})$/.exec(path);
+      if (m && method === "GET") {
+        const file = files.get(m[1]!);
+        if (!file) return error(res, 404, "not_found", "Datei nicht gefunden");
+        res.writeHead(200, { "Content-Type": file.mime, "Cache-Control": "private, max-age=31536000, immutable" });
+        return res.end(file.bytes);
       }
       if (path === "/api/pr-status" && method === "POST") {
         const body = await readJson(req);
