@@ -7,7 +7,7 @@
 //!
 //! Common ground:
 //! - "Live" means without tombstone. Open statuses are `open`,
-//!   `in_progress`, `blocked` and `review`.
+//!   `in_progress`, `feedback`, `review` and `blocked`.
 //! - A flame runs while `flame_started_at` is set and `flame_ended_at` is
 //!   empty or older ([`flame_running`]). It counts until `now`.
 //! - A flame counts whole minutes (rounded down per flame) for the local

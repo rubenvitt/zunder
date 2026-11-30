@@ -14,8 +14,8 @@
 //! person chose stays: a task set to `open` despite open blockers is not
 //! blocked again until a new hold appears, a task blocked by hand without
 //! any hold is never opened, and a push that changes a task's status itself
-//! decides that status. Tasks in progress, in review or closed are left
-//! alone.
+//! decides that status. Tasks in progress, waiting on the owner's answer
+//! (`feedback`), in review or closed are left alone.
 //!
 //! Only the server applies these rules (after each stored push, as its own
 //! push), so offline clients and every write path agree.
@@ -263,6 +263,8 @@ mod tests {
         let a = w.task("A", TaskStatus::Open);
         for status in [
             TaskStatus::InProgress,
+            TaskStatus::Feedback,
+            TaskStatus::Review,
             TaskStatus::Blocked,
             TaskStatus::Done,
             TaskStatus::Dropped,
@@ -396,6 +398,7 @@ mod tests {
         let mut w = World::new();
         for status in [
             TaskStatus::InProgress,
+            TaskStatus::Feedback,
             TaskStatus::Review,
             TaskStatus::Done,
             TaskStatus::Dropped,

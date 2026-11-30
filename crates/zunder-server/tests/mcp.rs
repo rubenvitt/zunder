@@ -558,6 +558,42 @@ async fn core_validation_messages_are_surfaced() {
 }
 
 #[tokio::test]
+async fn feedback_is_a_dev_status() {
+    let (s, t) = setup().await;
+    let (_, dev, std_project) = structure(&s, &t).await;
+
+    // An agent asks and hands the task to the owner.
+    let task = create(
+        &s,
+        &t,
+        json!({"title": "Entwurf", "location": {"kind": "project", "id": dev}}),
+    )
+    .await;
+    mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback"}),
+    )
+    .await;
+    assert_eq!(
+        titles(&mcp_ok(&s, &t, "filter_tasks", json!({"status": ["feedback"]})).await),
+        ["Entwurf"]
+    );
+
+    // Outside a dev project there is nobody's board to ask on.
+    let (code, message) = mcp_err(
+        &s,
+        &t,
+        "create_task",
+        json!({"title": "Frage", "status": "feedback", "location": {"kind": "project", "id": std_project}}),
+    )
+    .await;
+    assert_eq!(code, "dev_only");
+    assert!(message.contains("feedback"), "{message}");
+}
+
+#[tokio::test]
 async fn structure_tools() {
     let (s, t) = setup().await;
     let (area, dev, std_project) = structure(&s, &t).await;

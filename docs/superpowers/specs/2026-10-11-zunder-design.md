@@ -84,10 +84,11 @@ offen → in_arbeit → [review] → erledigt
 ```
 
 - `review` gibt es nur in Dev-Projekten (offener PR).
+- `feedback` („Rückfrage“) gibt es nur in Dev-Projekten: Ein Agent wartet auf eine Antwort, Entscheidung oder Freigabe des Menschen. Anders als `blocked` (wartet auf andere Aufgaben, Dienste oder Dritte) liegt der Ball bei mir; das Board hebt die Spalte hervor, die Seitenleiste zählt sie an „Dev“.
 - Kein separates „archiviert“: Erledigte und verworfene Aufgaben verschwinden nach einigen Tagen aus den Standardansichten, bleiben aber durchsuchbar.
 - Eine Elternaufgabe zeigt den Fortschritt ihrer Unteraufgaben (z. B. 3/5) und wechselt ihren Status nie automatisch. Wird sie auf `erledigt` gesetzt, während Unteraufgaben offen sind, gibt es einen Hinweis.
 
-Im Code heißen die Status englisch (`open`, `in_progress`, `review`, `blocked`, `done`, `dropped`), in der UI deutsch.
+Im Code heißen die Status englisch (`open`, `in_progress`, `feedback`, `review`, `blocked`, `done`, `dropped`), in der UI deutsch.
 
 ### Phönix als Querschnitt
 

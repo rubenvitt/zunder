@@ -240,7 +240,8 @@ fn object(properties: Vec<(&str, Value)>, required: &[&str]) -> Value {
 const DUE: &str = "Fälligkeit: Datum JJJJ-MM-TT oder RFC-3339-Zeitpunkt mit Offset.";
 const REMIND_AT: &str = "Erinnerung als RFC-3339-Zeitpunkt mit Offset.";
 const STATUS: &str =
-    "Status: open, in_progress, review (nur Dev-Projekte), blocked, done, dropped.";
+    "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet \
+    auf Review), blocked, done, dropped. feedback und review nur in Dev-Projekten.";
 const TYPE: &str = "Typ: aufgabe (Standard), bug oder feature (nur in Dev-Projekten).";
 const UNDATED_ACK: &str = "Bewusst ohne Fälligkeit: true markiert die Aufgabe jetzt als \
     „bewusst undatiert“ (erneut true erneuert die Markierung), damit eine Deadline-Prüfung sie \
@@ -936,7 +937,7 @@ pub fn definitions() -> Vec<ToolDef> {
             name: "create_project",
             title: "Projekt anlegen",
             description: "Legt ein Projekt in einem Bereich an. Dev-Projekte (kind dev) erlauben \
-                bug, feature und review und tragen optional das GitHub-Repo.",
+                bug, feature, feedback und review und tragen optional das GitHub-Repo.",
             input_schema: object(
                 vec![
                     ("name", string("Name (Pflicht).")),

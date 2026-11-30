@@ -114,7 +114,7 @@ pub struct Diagnostics {
     /// Subtasks whose parent is missing or not imported; imported as
     /// top-level tasks of their own list target.
     pub orphans: Vec<TaskIssue>,
-    /// `bug`/`feature`/`review` outside a dev project; imported as
+    /// `bug`/`feature`/`feedback`/`review` outside a dev project; imported as
     /// `aufgabe` / `in_progress`.
     pub dev_downgrades: Vec<TaskIssue>,
     /// Empty or overlong titles that were adjusted.

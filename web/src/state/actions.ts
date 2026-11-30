@@ -390,6 +390,18 @@ export function deleteComment(id: string): boolean {
   return apply([{ entity: "comment", id, fields: { deleted: true } }]);
 }
 
+/**
+ * Rückfrage beantworten: the answer as a comment and, with `handBack`, the task back to
+ * in_progress in the same push, so the agent sees the answer and the ball at once.
+ */
+export function answerFeedback(taskId: string, body: string, handBack = true): boolean {
+  const task = data.tasks[taskId];
+  if (!task || !body.trim()) return false;
+  const ops: Change[] = [{ entity: "comment", id: newId(), fields: { task_id: taskId, body } }];
+  if (handBack && task.status === "feedback") ops.push({ entity: "task", id: taskId, fields: { status: "in_progress" } });
+  return apply(ops);
+}
+
 // ---- Areas and projects -----------------------------------------------
 
 export function createArea(name: string): string | null {

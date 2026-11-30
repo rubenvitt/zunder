@@ -96,6 +96,18 @@ export function devTasks(): Task[] {
   return visibleRoots(inDevProject(devProjectIds()));
 }
 
+/**
+ * Rückfragen: live tasks of active dev projects (subtasks included) that wait on the owner's
+ * answer (status feedback), oldest status change first. "Dev" in the sidebar counts them.
+ */
+export function feedbackTasks(): Task[] {
+  const index = taskIndex();
+  const inDev = inDevProject(devProjectIds());
+  const out: Task[] = [];
+  for (const t of index.byId.values()) if (t.status === "feedback" && !index.isDeleted(t) && inDev(t)) out.push(t);
+  return out.sort((a, b) => compareHlc(a.status_hlc, b.status_hlc) || compareTasks(a, b));
+}
+
 /** Archive of the Dev board, limited to `projectIds` when given. */
 export function devArchive(projectIds?: Set<string>): Task[] {
   return archivedDone(inDevProject(projectIds ?? devProjectIds()));

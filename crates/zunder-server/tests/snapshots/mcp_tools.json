@@ -147,6 +147,7 @@
             "enum": [
               "open",
               "in_progress",
+              "feedback",
               "review",
               "blocked",
               "done",
@@ -445,10 +446,11 @@
           "type": "string"
         },
         "status": {
-          "description": "Status: open, in_progress, review (nur Dev-Projekte), blocked, done, dropped.",
+          "description": "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet auf Review), blocked, done, dropped. feedback und review nur in Dev-Projekten.",
           "enum": [
             "open",
             "in_progress",
+            "feedback",
             "review",
             "blocked",
             "done",
@@ -742,10 +744,11 @@
           ]
         },
         "status": {
-          "description": "Status: open, in_progress, review (nur Dev-Projekte), blocked, done, dropped.",
+          "description": "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet auf Review), blocked, done, dropped. feedback und review nur in Dev-Projekten.",
           "enum": [
             "open",
             "in_progress",
+            "feedback",
             "review",
             "blocked",
             "done",
@@ -1075,10 +1078,11 @@
                 "type": "string"
               },
               "status": {
-                "description": "Status: open, in_progress, review (nur Dev-Projekte), blocked, done, dropped.",
+                "description": "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet auf Review), blocked, done, dropped. feedback und review nur in Dev-Projekten.",
                 "enum": [
                   "open",
                   "in_progress",
+                  "feedback",
                   "review",
                   "blocked",
                   "done",
@@ -1257,7 +1261,7 @@
       "readOnlyHint": false,
       "title": "Projekt anlegen"
     },
-    "description": "Legt ein Projekt in einem Bereich an. Dev-Projekte (kind dev) erlauben bug, feature und review und tragen optional das GitHub-Repo.",
+    "description": "Legt ein Projekt in einem Bereich an. Dev-Projekte (kind dev) erlauben bug, feature, feedback und review und tragen optional das GitHub-Repo.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

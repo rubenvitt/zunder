@@ -70,7 +70,7 @@ Sieht der ClickUp-Token mehrere Workspaces, bricht `plan` mit „Mehrere Workspa
 Liest Spaces, Ordner und Listen und schlägt eine Zuordnung vor:
 
 - **Liste → Ziel**: Bereich, Projekt (mit Bereich), Inbox, Lose oder überspringen. Neue Bereiche und Projekte legt der Import an; bestehende Zunder-Bereiche/-Projekte lassen sich über ihre ID wiederverwenden.
-- **Status → Workflow**: jeder in ClickUp vorkommende Status auf einen Zunder-Code (`open`, `in_progress`, `review`, `blocked`, `done`, `dropped`).
+- **Status → Workflow**: jeder in ClickUp vorkommende Status auf einen Zunder-Code (`open`, `in_progress`, `feedback`, `review`, `blocked`, `done`, `dropped`).
 - **Dev-Projekte**: Listen, die Software-Projekte sind, als `kind = "dev"` mit `repo = "owner/name"` markieren. Nur dort sind `bug`, `feature` und `review` erlaubt.
 
 `mapping.toml` von Hand prüfen und korrigieren, bevor irgendetwas geschrieben wird. Typische Korrekturen: Listen zusammenlegen, Listen ohne Bedeutung auf Inbox, Status wie „waiting“ auf `blocked`.
@@ -186,13 +186,15 @@ Status (MCP-Code → Anzeige):
 |---------------|------------|---------------------------------------------|
 | `open`        | Offen      | noch nicht begonnen (Standard)              |
 | `in_progress` | In Arbeit  | wird gerade bearbeitet                      |
+| `feedback`    | Rückfrage  | nur in Dev-Projekten: wartet auf meine Antwort |
 | `review`      | Review     | nur in Dev-Projekten: PR offen              |
-| `blocked`     | Blockiert  | wartet auf etwas oder jemanden              |
+| `blocked`     | Blockiert  | wartet auf andere Aufgaben, Dienste, Dritte |
 | `done`        | Erledigt   | abgeschlossen                               |
 | `dropped`     | Verworfen  | bewusst nicht gemacht                       |
 
 Werkzeuge erwarten und liefern immer den Code, nie die Anzeige.
-Übergänge sind frei (auch `done` → `open`); `review` nur in Dev-Projekten.
+Übergänge sind frei (auch `done` → `open`); `feedback` und `review` nur in
+Dev-Projekten. Vor `feedback` die Frage als Kommentar stellen (`add_comment`).
 Erledigte und verworfene Aufgaben verschwinden nach 3 Tagen aus den
 Standardansichten; `filter_tasks` braucht dafür `include_closed: true`.
 

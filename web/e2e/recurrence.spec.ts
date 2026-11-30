@@ -88,8 +88,9 @@ test("Auf dem Board erledigen: Hinweis wie beim Abhaken, der Verlauf verlinkt di
   const board = page.getByRole("region", { name: `Board App ${s}` });
   const open = board.locator('.board-column[data-status="open"]');
 
-  // Room for all five columns (dragging does not scroll the board).
+  // Room for all six columns (dragging does not scroll the board).
   await page.getByRole("button", { name: "Bereiche ausblenden" }).click();
+  await page.getByRole("button", { name: "Seitenleiste einklappen" }).click();
   await card(page, title).dragTo(board.locator('.board-column[data-status="done"]'));
   const nextDue = `${YEAR}-02-${FEB_LAST}`;
   await expect(page.locator(".toast", { hasText: "Nächste Instanz" })).toHaveText(`Nächste Instanz am ${formatDateLabel(nextDue, new Date())}`);
@@ -97,7 +98,7 @@ test("Auf dem Board erledigen: Hinweis wie beim Abhaken, der Verlauf verlinkt di
   const [next] = await successors(page, id);
   await expect(open.locator(".card", { hasText: title })).toHaveAttribute("data-task-id", next!.id);
 
-  // Keyboard (Shift+L, four columns to the right) completes the new instance the same way.
+  // Keyboard (Shift+L, five columns to the right) completes the new instance the same way.
   await open.locator(".card", { hasText: title }).click();
   await expect(detail(page).locator(".detail-title")).toHaveValue(title);
   const history = detail(page).locator(".history");
@@ -105,7 +106,7 @@ test("Auf dem Board erledigen: Hinweis wie beim Abhaken, der Verlauf verlinkt di
   const prev = history.locator(".history-list li", { hasText: "Vorherige Instanz" });
   await expect(prev.getByRole("link")).toHaveText(`„${title}“`);
   await page.keyboard.press("Escape");
-  for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+L");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+L");
   await expect.poll(async () => (await entityFields(page, "task", next!.id)).status).toBe("done");
   await expect.poll(async () => (await successors(page, next!.id)).length).toBe(1);
   await expect(page.locator(".toast", { hasText: "Nächste Instanz" }).last()).toHaveText(`Nächste Instanz am ${formatDateLabel(`${YEAR}-03-31`, new Date())}`);

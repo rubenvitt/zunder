@@ -118,7 +118,7 @@ const FIELDS: Record<string, string[]> = {
   goal: ["name", "emoji", "lead", "lead_per_week", "storm", "starts_on", "ends_on", "state", "rank", "timing_projects", "deleted"],
 };
 const ENUMS: Record<string, string[]> = {
-  "task.status": ["open", "in_progress", "review", "blocked", "done", "dropped"],
+  "task.status": ["open", "in_progress", "feedback", "review", "blocked", "done", "dropped"],
   "task.type": ["aufgabe", "bug", "feature"],
   "task.weight": ["brand", "glut", "rauch", "asche"],
   "task.for_whom": ["mich", "uns", "andere"],
@@ -373,10 +373,10 @@ function checkEntity(entity: EntityKind, id: string, pending: Map<string, Op[]>)
       }
       if (parent) return ["invalid_value", "Nur Aufgaben ohne übergeordnete Aufgabe können wiederkehren."];
     }
-    if (fields.type === "bug" || fields.type === "feature" || fields.status === "review") {
+    if (fields.type === "bug" || fields.type === "feature" || fields.status === "review" || fields.status === "feedback") {
       const project = effectiveProject(id, pending);
       const dev = project && aliveAfter("project", project, pending) && fieldsAfter("project", project, pending).kind === "dev";
-      if (!dev) return ["dev_only", "Bugs, Features und Review gibt es nur in Dev-Projekten."];
+      if (!dev) return ["dev_only", "Bugs, Features, Rückfragen und Review gibt es nur in Dev-Projekten."];
     }
   } else if (entity === "project") {
     if (!aliveAfter("area", String(fields.area_id), pending)) return ["invalid_reference", "Der Bereich existiert nicht."];

@@ -25,7 +25,7 @@ export type ProjectView = "list" | "board";
 /** State of a goal (core: model::GoalState). */
 export type GoalState = "active" | "closed";
 export type TaskType = "aufgabe" | "bug" | "feature";
-export type TaskStatus = "open" | "in_progress" | "review" | "blocked" | "done" | "dropped";
+export type TaskStatus = "open" | "in_progress" | "feedback" | "review" | "blocked" | "done" | "dropped";
 export type PhoenixRole = "feuer_schritt" | "flamme";
 /** Weight for the owner after Covey's quadrants (core: model::Weight). */
 export type Weight = "brand" | "glut" | "rauch" | "asche";
@@ -84,7 +84,10 @@ export function isTimingProjectRef(v: unknown): v is string {
   return typeof v === "string" && /^\/projects\/[0-9]+$/.test(v);
 }
 export const TASK_TYPES: readonly TaskType[] = ["aufgabe", "bug", "feature"];
-export const TASK_STATUSES: readonly TaskStatus[] = ["open", "in_progress", "review", "blocked", "done", "dropped"];
+export const TASK_STATUSES: readonly TaskStatus[] = ["open", "in_progress", "feedback", "review", "blocked", "done", "dropped"];
+
+/** Statuses only dev projects allow: an agent waits on the owner's answer, or a PR on its review. */
+export const DEV_STATUSES: readonly TaskStatus[] = ["feedback", "review"];
 export const PHOENIX_ROLES: readonly PhoenixRole[] = ["feuer_schritt", "flamme"];
 export const WEIGHTS: readonly Weight[] = ["brand", "glut", "rauch", "asche"];
 export const FOR_WHOMS: readonly ForWhom[] = ["mich", "uns", "andere"];
