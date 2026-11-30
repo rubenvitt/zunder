@@ -2,6 +2,7 @@
 // so the editor stays out of the start bundle.
 
 import { Editor, Extension } from "@tiptap/core";
+import Image from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
@@ -9,7 +10,8 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
-import { openExternal } from "../../platform/runtime";
+import { fileIdOf, IMAGE_ALT, imagesFrom } from "../../files";
+import { isTauri, openExternal } from "../../platform/runtime";
 import { findTaskRefs } from "./task-refs";
 
 export type { Editor };
@@ -28,6 +30,65 @@ export interface MarkdownEditorOptions {
   onSubmit: () => void;
   /** Task references ("ZUN-42") in the text become links when they resolve. */
   taskRefs?: TaskRefs;
+  /** Pasted and dropped images; without it they paste as before (browser default). */
+  images?: ImageHost;
+}
+
+/** Where images go and come from. */
+export interface ImageHost {
+  /** Stores a pasted image and returns its reference (`/api/files/<id>`). Rejects on failure. */
+  upload(file: File): Promise<string>;
+  /** A URL the page can show for a stored image (in the app a blob URL). */
+  src(url: string): Promise<string>;
+}
+
+/**
+ * Images as inline nodes (`![alt](src)` in a paragraph). Only images stored on the
+ * server are shown; a foreign source (e.g. written by an agent) stays in the Markdown
+ * but shows as text, so viewing a task loads nothing from elsewhere.
+ */
+function images(host: ImageHost | undefined) {
+  return Image.extend({
+    addNodeView() {
+      return ({ node }) => {
+        const src = String(node.attrs.src ?? "");
+        const alt = String(node.attrs.alt ?? "");
+        if (!fileIdOf(src)) {
+          const dom = document.createElement("span");
+          dom.className = "md-image-external";
+          dom.textContent = `[Bild: ${alt || src}]`;
+          dom.title = src;
+          return { dom };
+        }
+        const dom = document.createElement("img");
+        dom.className = "md-image";
+        dom.alt = alt || IMAGE_ALT;
+        dom.dataset.file = src;
+        dom.draggable = false;
+        if (host) {
+          host.src(src).then(
+            (url) => {
+              dom.src = url;
+            },
+            () => dom.classList.add("broken"),
+          );
+        } else dom.src = src;
+        return { dom };
+      };
+    },
+  }).configure({ inline: true });
+}
+
+/** Uploads images one after another and inserts each where it was pasted or dropped. */
+async function insertImages(editor: Editor, host: ImageHost, files: File[], at: number | null): Promise<void> {
+  let pos = at;
+  for (const file of files) {
+    const url = await host.upload(file);
+    if (editor.isDestroyed) return;
+    const target = pos === null ? editor.state.selection.from : Math.min(pos, editor.state.doc.content.size);
+    editor.chain().focus().insertContentAt(target, { type: "image", attrs: { src: url, alt: IMAGE_ALT } }).run();
+    pos = pos === null ? null : editor.state.selection.from;
+  }
 }
 
 /** How mentions of tasks are resolved and opened. */
@@ -94,6 +155,13 @@ function mentionToOpen(focused: boolean, event: MouseEvent): string | null {
   return (event.target as Element | null)?.closest?.("a[data-task-ref]")?.getAttribute("data-task-ref") ?? null;
 }
 
+/** In the browser, a click on a stored image while reading opens it in full size. */
+function imageToOpen(focused: boolean, event: MouseEvent): string | null {
+  if (isTauri() || event.button !== 0 || (focused && !event.metaKey && !event.ctrlKey)) return null;
+  const img = (event.target as Element | null)?.closest?.("img.md-image");
+  return img instanceof HTMLImageElement && img.src ? img.src : null;
+}
+
 const SAFE_PROTOCOLS = ["http:", "https:", "mailto:"];
 
 function safeUrl(url: string): string | null {
@@ -141,6 +209,7 @@ export function createMarkdownEditor(options: MarkdownEditorOptions): Editor {
       }),
       TaskList,
       TaskItem.configure({ nested: true }),
+      images(options.images),
       Placeholder.configure({ placeholder: options.placeholder }),
       Markdown.configure({ indentation: { style: "space", size: 2 } }),
       ...(options.taskRefs ? [taskMentions(options.taskRefs)] : []),
@@ -168,16 +237,44 @@ export function createMarkdownEditor(options: MarkdownEditorOptions): Editor {
         }
         return false;
       },
+      handlePaste(_view, event) {
+        const host = options.images;
+        const files = host ? imagesFrom(event.clipboardData) : [];
+        if (!host || files.length === 0) return false;
+        event.preventDefault();
+        void insertImages(editor, host, files, null).catch(() => {
+          // The host reports failures itself (toast).
+        });
+        return true;
+      },
+      handleDrop(view, event, _slice, moved) {
+        const host = options.images;
+        const files = host && !moved ? imagesFrom(event.dataTransfer) : [];
+        if (!host || files.length === 0) return false;
+        event.preventDefault();
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? null;
+        void insertImages(editor, host, files, at).catch(() => {
+          // The host reports failures itself (toast).
+        });
+        return true;
+      },
       handleDOMEvents: {
         // Reading mode (editor not focused): a click on a link opens it instead of
         // starting to edit; while writing, Cmd/Ctrl+click does. Decided on mousedown,
         // because the click would focus the editor first.
         mousedown(view, event) {
-          if (!linkToOpen(view.hasFocus(), event) && !mentionToOpen(view.hasFocus(), event)) return false;
+          const focused = view.hasFocus();
+          if (!linkToOpen(focused, event) && !mentionToOpen(focused, event) && !imageToOpen(focused, event)) return false;
           event.preventDefault();
           return true;
         },
         click(view, event) {
+          const image = imageToOpen(view.hasFocus(), event);
+          if (image) {
+            event.preventDefault();
+            window.open(image, "_blank", "noopener,noreferrer");
+            return true;
+          }
           const ref = mentionToOpen(view.hasFocus(), event);
           if (ref && options.taskRefs) {
             event.preventDefault();

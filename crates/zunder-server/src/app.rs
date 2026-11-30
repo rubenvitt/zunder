@@ -44,6 +44,7 @@ use crate::calendar::{
 use crate::config::Config;
 use crate::db::{self, TokenRow, User};
 use crate::error::{AppError, AppResult};
+use crate::files::{self, FileInfo};
 use crate::focus::{FocusSettings, FocusUpdate, FOCUS_PREFIX};
 use crate::github::{GithubClient, PrRef, PrStatus, MAX_PR_URLS};
 use crate::goal_hours::{GoalHours, HoursCache};
@@ -1159,6 +1160,39 @@ impl App {
             } else {
                 Err(AppError::NotFound("Token nicht gefunden".into()))
             }
+        })
+        .await
+    }
+
+    // ----- files (pasted images) -------------------------------------------------------
+
+    /// Stores an uploaded image of the owner (checked by
+    /// [`crate::files::check_upload`]); the same bytes again are a no-op.
+    pub async fn store_file(&self, owner: Uuid, bytes: Vec<u8>) -> AppResult<FileInfo> {
+        let (mime, id) = files::check_upload(&bytes)?;
+        let size = bytes.len() as u64;
+        let stored_id = id.clone();
+        self.with_writer(move |conn| {
+            db::insert_file(conn, owner, &stored_id, mime, &bytes, now_ms())?;
+            Ok(())
+        })
+        .await?;
+        Ok(FileInfo {
+            url: files::file_url(&id),
+            id,
+            mime: mime.to_owned(),
+            size,
+        })
+    }
+
+    /// A stored image of the owner: media type and bytes.
+    pub async fn file(&self, owner: Uuid, id: String) -> AppResult<(String, Vec<u8>)> {
+        if !files::is_file_id(&id) {
+            return Err(AppError::NotFound("Datei nicht gefunden".into()));
+        }
+        self.with_reader(move |conn| {
+            db::file(conn, owner, &id)?
+                .ok_or_else(|| AppError::NotFound("Datei nicht gefunden".into()))
         })
         .await
     }

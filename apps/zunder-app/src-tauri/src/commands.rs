@@ -184,6 +184,35 @@ pub async fn pr_status(
     client.pr_status(&urls).await
 }
 
+/// `POST /api/files` with the stored token: an image pasted into the web UI,
+/// sent as raw IPC body (no JSON). Answer unchanged (`{id, url, mime, size}`);
+/// offline it fails with `network`.
+#[tauri::command]
+pub async fn file_upload(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, Error> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(Error::Unsupported(
+            "Das Bild muss als Bytes übergeben werden.".into(),
+        ));
+    };
+    let bytes = bytes.clone();
+    let client = state.syncer.client(&state.store)?;
+    client.upload_file(bytes).await
+}
+
+/// `GET /api/files/{id}` with the stored token: the image's bytes as raw IPC
+/// answer (an `ArrayBuffer` in the webview, whose CSP only allows IPC).
+#[tauri::command]
+pub async fn file_get(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<tauri::ipc::Response, Error> {
+    let client = state.syncer.client(&state.store)?;
+    Ok(tauri::ipc::Response::new(client.file(&id).await?))
+}
+
 /// `GET /api/goal-hours` with the stored token: Timing hours per goal.
 #[tauri::command]
 pub async fn goal_hours(

@@ -5,6 +5,7 @@
 // device) is not overwritten with the stale text.
 
 import { createEffect, createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { pasteImagesAsMarkdown } from "../state/images";
 
 interface TextFieldProps {
   value: string | null;
@@ -21,6 +22,8 @@ interface TextFieldProps {
   wrap?: boolean;
   /** ID of a <datalist> with suggestions (single-line fields). */
   list?: string;
+  /** Markdown field: pasted images are uploaded and inserted as `![…](…)`. */
+  pasteImages?: boolean;
 }
 
 /** Grows a textarea to fit its content. */
@@ -69,6 +72,9 @@ export function TextField(props: TextFieldProps) {
     "aria-label": props.label,
     onBlur: commit,
     onKeyDown,
+    onPaste: (e: ClipboardEvent & { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => {
+      if (props.pasteImages) pasteImagesAsMarkdown(e, e.currentTarget, onInput);
+    },
   };
   let area: HTMLTextAreaElement | undefined;
   const grows = () => props.autosize || props.wrap;

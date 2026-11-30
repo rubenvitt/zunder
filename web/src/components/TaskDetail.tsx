@@ -61,6 +61,7 @@ import { FeedbackPanel } from "./Feedback";
 import { TextField } from "./Fields";
 import { Icon, type IconName } from "./Icon";
 import { PrStatusChips } from "./PrBadge";
+import { pasteImagesAsMarkdown } from "../state/images";
 import { MarkdownField } from "./MarkdownField";
 import { CheckButton, ProgressBar, SubtaskTree } from "./TaskBits";
 import { RecurrenceEditor, RecurrenceField, SeriesLinks } from "./RecurrenceField";
@@ -1223,6 +1224,7 @@ function Comments(props: { taskId: string }) {
           aria-label="Neuer Kommentar"
           value={draft()}
           onInput={(e) => setDraft(e.currentTarget.value)}
+          onPaste={(e) => pasteImagesAsMarkdown(e, e.currentTarget, setDraft)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();

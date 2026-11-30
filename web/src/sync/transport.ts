@@ -33,6 +33,7 @@ import type {
   TimingProject,
   TimingSettings,
   TimingSettingsUpdate,
+  UploadedFile,
 } from "./types";
 
 /** The server answered with an error status. */
@@ -139,6 +140,13 @@ export interface ApiClient {
   listIntakeChannels(): Promise<IntakeChannel[]>;
   createIntakeChannel(name: string, projectId: string): Promise<CreatedIntakeChannel>;
   revokeIntakeChannel(id: string): Promise<void>;
+  /** Stores a pasted image on the server (`POST /api/files`); offline a NetworkError. */
+  uploadFile(data: Blob): Promise<UploadedFile>;
+  /**
+   * A URL the page can show for a stored image (`/api/files/<id>`): the browser loads it
+   * itself, the app fetches the bytes through IPC and hands out a blob URL.
+   */
+  fileSrc(url: string): Promise<string>;
   logout(): Promise<void>;
 }
 
@@ -158,18 +166,21 @@ export class HttpTransport implements SyncTransport, ApiClient {
     private readonly fetchFn: FetchFn = (...args) => fetch(...args),
   ) {}
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return body === undefined ? this.send(method, path) : this.send(method, path, { type: "application/json", body: JSON.stringify(body) });
+  }
+
+  private async send<T>(method: string, path: string, content?: { type: string; body: BodyInit }): Promise<T> {
     let response: Response;
     try {
       response = await this.fetchFn(this.baseUrl + path, {
         method,
         credentials: "same-origin",
         // Contract 3.1 (CSRF): every API request of the web UI carries X-Zunder-Client: web.
-        headers:
-          body === undefined
-            ? { Accept: "application/json", [CLIENT_HEADER]: "web" }
-            : { Accept: "application/json", "Content-Type": "application/json", [CLIENT_HEADER]: "web" },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: content
+          ? { Accept: "application/json", "Content-Type": content.type, [CLIENT_HEADER]: "web" }
+          : { Accept: "application/json", [CLIENT_HEADER]: "web" },
+        body: content?.body,
       });
     } catch (err) {
       throw new NetworkError(err instanceof Error ? err.message : String(err));
@@ -373,6 +384,16 @@ export class HttpTransport implements SyncTransport, ApiClient {
 
   async revokeIntakeChannel(id: string): Promise<void> {
     await this.request("DELETE", `/api/intake/channels/${encodeURIComponent(id)}`);
+  }
+
+  uploadFile(data: Blob): Promise<UploadedFile> {
+    // The server tells the type from the bytes; the header only describes the body.
+    return this.send("POST", "/api/files", { type: data.type || "application/octet-stream", body: data });
+  }
+
+  fileSrc(url: string): Promise<string> {
+    // Same origin: the browser loads (and caches) it with the session cookie.
+    return Promise.resolve(this.baseUrl + url);
   }
 
   async logout(): Promise<void> {
