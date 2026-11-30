@@ -746,7 +746,7 @@ impl Checker<'_> {
         let what = if dev_only_type {
             format!("Typ „{}“", task.task_type())
         } else {
-            "Status „review“".to_owned()
+            format!("Status „{}“", task.task_status())
         };
         let is_root = task.parent_id().is_none();
         let own_cause = self.changed_any(key, &[f::TYPE, f::STATUS, f::PARENT_ID, fields::DELETED])

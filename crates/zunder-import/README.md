@@ -96,7 +96,7 @@ target = "project:werkzeugkiste"   # area:<schlüssel> | project:<schlüssel> | 
 - **IDs:** Bereiche und Projekte bekommen stabile IDs aus ihrer `clickup_id` (fest abgeleitet, dieselben wie vor der Umstellung auf CUID2). Mit `existing_id` legt der Import nichts an und verweist auf den vorhandenen Eintrag (er muss in Zunder existieren). Bei Projekten muss `kind` dann der Art des vorhandenen Projekts entsprechen, denn davon hängen die Dev-Regeln ab; `run` bricht sonst vor dem Schreiben ab. Eigene Bereiche oder Projekte ohne `clickup_id` sind erlaubt; ihre ID entsteht aus dem Schlüssel.
 - **Ziele:** `skip` lässt eine Liste weg, `loose` legt ihre Aufgaben unter „Lose“ ab.
 - **Typen:** `[type_tags]` übersetzt ClickUp-Tags in `bug` oder `feature`.
-- **Dev-Regeln:** `review`, `bug` und `feature` gibt es nur in Dev-Projekten. Anderswo wird daraus `in_progress` bzw. `aufgabe`; der Bericht listet diese Fälle.
+- **Dev-Regeln:** `feedback`, `review`, `bug` und `feature` gibt es nur in Dev-Projekten. Anderswo wird daraus `in_progress` bzw. `aufgabe`; der Bericht listet diese Fälle.
 - **Einstellungen:** `timezone` (Standard `Europe/Berlin`) bestimmt, wie Fälligkeiten gelesen werden; `import_archived_tasks = true` importiert auch archivierte ClickUp-Aufgaben.
 
 Tippfehler in Schlüsseln, unbekannte Ziele oder Status meldet jeder Befehl gesammelt.

@@ -6,7 +6,7 @@ import { hasOpenChildren, isClaimActive, isClosed, isDevLocation, isFlameRunning
 import { needsDecision, offersNextWeek } from "../sync/defer";
 import { isCrowded } from "../sync/dayload";
 import { hlcWallMs } from "../sync/hlc";
-import { FOR_WHOMS, PHOENIX_ROLES, TASK_STATUSES, TASK_TYPES, WEIGHTS, type ForWhom, type HistoryEntry, type JsonValue, type Link, type Task, type TaskStatus, type TaskType } from "../sync/types";
+import { DEV_STATUSES, FOR_WHOMS, PHOENIX_ROLES, TASK_STATUSES, TASK_TYPES, WEIGHTS, type ForWhom, type HistoryEntry, type JsonValue, type Link, type Task, type TaskStatus, type TaskType } from "../sync/types";
 import {
   COMMITMENT_QUESTION,
   crowdedPickHint,
@@ -16,6 +16,7 @@ import {
   FOR_WHOM_HINTS,
   FOR_WHOM_LABELS,
   FOR_WHOM_QUESTION,
+  hlcLabel,
   historyTaskRefs,
   locationLabel,
   PHOENIX_LABELS,
@@ -56,6 +57,7 @@ import { effectiveGoal } from "../sync/planning";
 import { dueCountOn } from "../state/selectors";
 import { copyTaskId, copyText, detailWide, pickLocation, pickTask, selectedId, setDetailId, setDetailWide, setDetailWidth, setHandBackRequest, setSelectedId } from "../state/ui";
 import { waitingNames } from "../sync/handback";
+import { FeedbackPanel } from "./Feedback";
 import { TextField } from "./Fields";
 import { Icon, type IconName } from "./Icon";
 import { PrStatusChips } from "./PrBadge";
@@ -351,6 +353,10 @@ function DetailBody(props: { task: Task; onMount: () => void }) {
             <TextField wrap class="detail-title" label="Titel" value={t().title} onCommit={(v) => set({ title: v })} />
           </div>
 
+          <Show when={t().status === "feedback"}>
+            <FeedbackPanel task={t()} />
+          </Show>
+
           <Show when={t().status === "done" && hasOpenChildren(index().childrenOf(t().id))}>
             <p class="notice notice-warning">Hinweis: Diese Aufgabe ist erledigt, hat aber noch offene Unteraufgaben.</p>
           </Show>
@@ -377,7 +383,7 @@ function DetailBody(props: { task: Task; onMount: () => void }) {
                   } else if (!setStatus(t().id, status)) e.currentTarget.value = t().status;
                 }}
               >
-                <For each={TASK_STATUSES.filter((s) => s !== "review" || dev() || t().status === "review")}>
+                <For each={TASK_STATUSES.filter((s) => !DEV_STATUSES.includes(s) || dev() || t().status === s)}>
                   {(s) => <option value={s}>{STATUS_LABELS[s]}</option>}
                 </For>
               </select>
@@ -876,12 +882,6 @@ function Prop(props: { icon: IconName; label: string; children: JSX.Element }) {
 function plannedLabel(day: string): string {
   const label = formatDateLabel(day, new Date(now()));
   return `Eingeplant für ${/^(Heute|Morgen|Gestern)$/.test(label) ? label.toLowerCase() : label}`;
-}
-
-/** German relative label for the wall time of an HLC. */
-function hlcLabel(hlc: string): string {
-  const ms = hlcWallMs(hlc);
-  return Number.isFinite(ms) ? formatInstant(new Date(ms).toISOString(), new Date(now())) : "";
 }
 
 /**

@@ -558,6 +558,42 @@ async fn core_validation_messages_are_surfaced() {
 }
 
 #[tokio::test]
+async fn feedback_is_a_dev_status() {
+    let (s, t) = setup().await;
+    let (_, dev, std_project) = structure(&s, &t).await;
+
+    // An agent asks and hands the task to the owner.
+    let task = create(
+        &s,
+        &t,
+        json!({"title": "Entwurf", "location": {"kind": "project", "id": dev}}),
+    )
+    .await;
+    mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback"}),
+    )
+    .await;
+    assert_eq!(
+        titles(&mcp_ok(&s, &t, "filter_tasks", json!({"status": ["feedback"]})).await),
+        ["Entwurf"]
+    );
+
+    // Outside a dev project there is nobody's board to ask on.
+    let (code, message) = mcp_err(
+        &s,
+        &t,
+        "create_task",
+        json!({"title": "Frage", "status": "feedback", "location": {"kind": "project", "id": std_project}}),
+    )
+    .await;
+    assert_eq!(code, "dev_only");
+    assert!(message.contains("feedback"), "{message}");
+}
+
+#[tokio::test]
 async fn structure_tools() {
     let (s, t) = setup().await;
     let (area, dev, std_project) = structure(&s, &t).await;
@@ -1949,6 +1985,62 @@ async fn status_follows_blockers() {
     assert_eq!(r["task"]["status"], "blocked");
 }
 
+#[tokio::test]
+async fn parent_status_follows_subtasks() {
+    let (s, t) = setup().await;
+    let (_, dev, _) = structure(&s, &t).await;
+    let epic = create(
+        &s,
+        &t,
+        json!({"title": "Epic", "location": {"kind": "project", "id": dev}}),
+    )
+    .await;
+    let a = create(&s, &t, json!({"title": "A", "parent_id": epic})).await;
+    let b = create(&s, &t, json!({"title": "B", "parent_id": epic})).await;
+    let status = |id: String| {
+        let s = &s;
+        let t = &t;
+        async move {
+            mcp_ok(s, t, "get_task", json!({"task_id": id})).await["task"]["status"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }
+    };
+
+    // Starting a subtask (here: an agent asking first) starts the epic.
+    mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": a, "status": "feedback"}),
+    )
+    .await;
+    assert_eq!(status(epic.clone()).await, "in_progress");
+    let r = mcp_ok(&s, &t, "get_task_history", json!({"task_id": epic})).await;
+    let last = r["entries"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["field"], "status");
+    assert_eq!(last["source"], "server");
+
+    // Closing one is not enough, the last one completes it.
+    mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": a, "status": "done"}),
+    )
+    .await;
+    assert_eq!(status(epic.clone()).await, "in_progress");
+    mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": b, "status": "dropped"}),
+    )
+    .await;
+    assert_eq!(status(epic.clone()).await, "done");
+}
+
 // ----- weight, for whom, "Heute nicht" ------------------------------------------------------
 
 #[tokio::test]
@@ -2738,6 +2830,8 @@ async fn goal_input_counts_done_and_flames() {
     let first = create(&s, &t, json!({"title": "Gliederung", "goal_id": g})).await;
     let root = create(&s, &t, json!({"title": "Artikel", "goal_id": g})).await;
     let child = create(&s, &t, json!({"title": "Entwurf", "parent_id": root})).await;
+    // Still open: the root stays open instead of following its last subtask to done.
+    create(&s, &t, json!({"title": "Bilder", "parent_id": root})).await;
     let loose = create(&s, &t, json!({"title": "Ohne Ziel"})).await;
     for id in [&first, &child, &loose] {
         mcp_ok(

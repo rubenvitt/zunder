@@ -324,10 +324,13 @@ string_enum! {
 }
 
 string_enum! {
-    /// Task status. `review` is only allowed in dev projects.
+    /// Task status. `feedback` and `review` are only allowed in dev
+    /// projects: `feedback` means an agent waits on the owner's answer
+    /// (a question, an approval), `review` that a PR waits for review.
     TaskStatus, default = Open {
         Open => "open", "offen";
         InProgress => "in_progress", "in Arbeit";
+        Feedback => "feedback", "Rückfrage";
         Review => "review", "Review";
         Blocked => "blocked", "blockiert";
         Done => "done", "erledigt";
@@ -430,7 +433,7 @@ impl TaskType {
 impl TaskStatus {
     /// Whether this status is only allowed in dev projects.
     pub fn is_dev_only(self) -> bool {
-        self == TaskStatus::Review
+        matches!(self, TaskStatus::Feedback | TaskStatus::Review)
     }
 
     /// `done` or `dropped`.

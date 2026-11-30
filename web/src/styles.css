@@ -689,6 +689,10 @@ input[type="checkbox"] {
   background: var(--info-soft);
   color: var(--info);
 }
+.chip-status-feedback {
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+}
 .chip-status-review {
   background: var(--violet-soft);
   color: var(--violet);
@@ -1605,6 +1609,11 @@ h2.tone-violet::before {
   background: conic-gradient(var(--info) 0 50%, var(--surface) 50% 100%);
   box-shadow: inset 0 0 0 2px var(--surface);
 }
+.check[data-status="feedback"] {
+  border-color: var(--accent);
+  background: conic-gradient(var(--accent) 0 62%, var(--surface) 62% 100%);
+  box-shadow: inset 0 0 0 2px var(--surface);
+}
 .check[data-status="review"] {
   border-color: var(--violet);
   background: conic-gradient(var(--violet) 0 75%, var(--surface) 75% 100%);
@@ -1859,6 +1868,8 @@ h2.tone-violet::before {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(216px, 1fr);
+  /* Set by the board: an empty Rückfrage column is a slim lane (still a drop target). */
+  grid-template-columns: var(--board-cols, none);
   gap: 0.55rem;
   overflow-x: auto;
   padding-bottom: 1rem;
@@ -1898,6 +1909,26 @@ h2.tone-violet::before {
 .board-column[data-status="in_progress"] .board-column-head::before {
   border-color: var(--info);
   background: var(--info);
+}
+.board-column[data-status="feedback"] .board-column-head::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+/* Rückfrage: the one column where the ball lies with you. It glows only while it holds cards. */
+.board-column.waiting {
+  background: color-mix(in srgb, var(--accent-softer) 70%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.board-column.waiting .board-column-head {
+  color: var(--accent-fg);
+}
+.board-column.waiting .board-column-head::before {
+  animation: ask-pulse 2.4s ease-in-out infinite;
+}
+@keyframes ask-pulse {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
 }
 .board-column[data-status="review"] .board-column-head::before {
   border-color: var(--violet);
@@ -2469,6 +2500,9 @@ h2.tone-violet::before {
 }
 .status-select[data-status="in_progress"] {
   --status-color: var(--info);
+}
+.status-select[data-status="feedback"] {
+  --status-color: var(--accent);
 }
 .status-select[data-status="review"] {
   --status-color: var(--violet);
@@ -3969,6 +4003,7 @@ h2.tone-violet::before {
   }
   .board {
     grid-auto-columns: 84vw;
+    grid-template-columns: none;
     scroll-snap-type: x mandatory;
     margin: 0 -0.75rem;
     padding: 0 0.75rem 1rem;
@@ -4268,6 +4303,10 @@ a.sync {
 .status-dot[data-status="in_progress"] {
   border-color: var(--info);
   background: var(--info);
+}
+.status-dot[data-status="feedback"] {
+  border-color: var(--accent);
+  background: var(--accent);
 }
 .status-dot[data-status="review"] {
   border-color: var(--violet);
@@ -5285,4 +5324,183 @@ button.jev-chip:focus-visible {
 }
 .log-older {
   margin-top: 0.5rem;
+}
+
+/* ---- Rückfrage (status feedback) ---------------------------------------------- */
+
+/* Card: the agent's question, a few calm lines under the title. */
+.card.asking {
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--border)),
+    var(--shadow-sm);
+}
+.card.asking:hover {
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--border)),
+    var(--shadow);
+}
+.ask-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.4rem 0.55rem 0.45rem;
+  border-radius: var(--radius-xs);
+  background: var(--accent-softer);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.ask-quote-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--accent-fg);
+  font-weight: 600;
+  font-size: 0.74rem;
+}
+.ask-author {
+  font-family: var(--mono);
+  font-size: 0.95em;
+}
+.ask-quote-text {
+  color: var(--text-2);
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ask-quote.answered {
+  background: var(--surface-2);
+}
+.ask-quote.answered .ask-quote-head {
+  color: var(--muted);
+}
+
+/* Root card: a subtask asks. */
+.ask-below {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 100%;
+  padding: 0.15rem 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ask-below:hover {
+  background: color-mix(in srgb, var(--accent) 22%, var(--accent-soft));
+}
+.ask-below:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.ask-below > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ask-below-title {
+  font-family: var(--mono);
+}
+
+/* Detail: the question first, the answer right under it. */
+.ask-panel {
+  margin: 0.9rem 0 0.4rem;
+  padding: 0.85rem 0.95rem 0.9rem;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--accent-softer), color-mix(in srgb, var(--accent-softer) 35%, var(--surface)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.ask-panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+.ask-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: var(--accent-solid);
+  color: var(--accent-text);
+}
+.ask-panel-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  font-size: 0.84rem;
+}
+.ask-panel-titles h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1.02rem;
+  font-weight: 650;
+  color: var(--text);
+}
+.ask-question {
+  margin: 0.75rem 0 0.25rem;
+  padding: 0.1rem 0 0.1rem 0.8rem;
+  border-left: 3px solid var(--accent);
+  color: var(--text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  max-height: 12.5em;
+  overflow: auto;
+}
+.ask-full {
+  font-size: 0.8rem;
+  margin-left: 0.8rem;
+}
+.ask-form {
+  margin-top: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.ask-input {
+  min-height: 4.2rem;
+  background: var(--surface);
+}
+.ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.comment.flash {
+  animation: comment-flash 1.6s var(--ease);
+}
+@keyframes comment-flash {
+  0%,
+  35% {
+    background: var(--accent-soft);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-column.waiting .board-column-head::before,
+  .comment.flash {
+    animation: none;
+  }
+}
+@media (max-width: 520px) {
+  .ask-actions .spacer {
+    display: none;
+  }
+  .ask-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
 }

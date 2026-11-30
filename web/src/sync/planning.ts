@@ -1,8 +1,8 @@
 // Planung: Heute as one list, input per goal and week and the Logbuch "Erledigt" (design 5.1/5.2,
 // 6.1 and 7). Same rules as zunder_core::planning, checked by the shared vectors (kinds
 // "today_list", "goal_input", "done_log"):
-// - live = not deleted (itself or an ancestor); open statuses are open, in_progress, blocked
-//   and review;
+// - live = not deleted (itself or an ancestor); open statuses are open, in_progress, feedback,
+//   review and blocked;
 // - a flame runs while flame_started_at is set and flame_ended_at is empty or older
 //   (isFlameRunning) and counts until `nowMs`;
 // - a flame counts whole minutes (rounded down per flame) for the local calendar day of its

@@ -26,11 +26,13 @@ test("Board verschieben per Drag & Drop und Tastatur", async ({ page }) => {
   await expect(inProgress.locator(".card", { hasText: `Karte A ${s}` })).toBeVisible();
   await expect.poll(async () => (await entityFields(page, "task", a)).status).toBe("in_progress");
 
-  // Keyboard: select card B and move it two columns to the right (open → in_progress → review).
+  // Keyboard: select card B and move it three columns to the right (open → in_progress → feedback → review).
   await card(page, `Karte B ${s}`).click();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Shift+L");
   await expect(inProgress.locator(".card", { hasText: `Karte B ${s}` })).toBeVisible();
+  await page.keyboard.press("Shift+L");
+  await expect(board.locator('.board-column[data-status="feedback"] .card', { hasText: `Karte B ${s}` })).toBeVisible();
   await page.keyboard.press("Shift+L");
   await expect(board.locator('.board-column[data-status="review"] .card', { hasText: `Karte B ${s}` })).toBeVisible();
   await expect.poll(async () => (await entityFields(page, "task", b)).status).toBe("review");

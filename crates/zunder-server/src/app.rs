@@ -30,6 +30,7 @@ use zunder_core::ids::Id;
 use zunder_core::model::{fields, Location, ProjectKind};
 use zunder_core::numbering::{pending_refs, Scope};
 use zunder_core::recurrence::{CompletionsBefore, LocalZone};
+use zunder_core::rollup::RollupBefore;
 use zunder_core::{
     validate_push_as, Author, Clock, EntityKind, NodeId, Op, OpBatch, Rejection, SnapshotEntity,
     State, Warning,
@@ -1734,18 +1735,19 @@ impl Inner {
                 now_ms(),
                 extra,
             )?;
-            let (blocking, completions) = {
+            let (blocking, rollup, completions) = {
                 let mut mat = self
                     .materialized
                     .write()
                     .unwrap_or_else(PoisonError::into_inner);
                 let blocking = BlockingBefore::capture(&mat.state, &outcome.new_ops);
+                let rollup = RollupBefore::capture(&mat.state, &outcome.new_ops);
                 let completions = CompletionsBefore::capture(&mat.state, &outcome.new_ops);
                 for op in &outcome.new_ops {
                     mat.state.apply(op);
                 }
                 mat.cursor = cursor;
-                (blocking, completions)
+                (blocking, rollup, completions)
             };
             if remote {
                 for op in &outcome.new_ops {
@@ -1762,6 +1764,10 @@ impl Inner {
             // Likewise: a failure leaves the status as the push set it.
             if let Err(e) = self.follow_blockers(conn, clock, &blocking) {
                 tracing::error!(error = %e, "updating blocked tasks failed");
+            }
+            // Likewise: the parent keeps its status until a subtask changes again.
+            if let Err(e) = self.follow_subtasks(conn, clock, &rollup) {
+                tracing::error!(error = %e, "updating parents of changed subtasks failed");
             }
             // Likewise: the task stays closed; reopening and completing it
             // again creates the instance (no catching up at startup).
@@ -1833,6 +1839,38 @@ impl Inner {
         };
         for r in &validated.outcome.rejected {
             tracing::error!(op_id = %r.op_id, code = r.code.as_str(), message = %r.message, "status from dependencies rejected");
+        }
+        self.persist(conn, clock, validated, &Source::Server, None, false, None)?;
+        Ok(())
+    }
+}
+
+impl Inner {
+    /// Starts open parents of subtasks that went into work and completes
+    /// parents whose last open subtask was closed (see
+    /// `zunder_core::rollup`), as the server's own push. Must be called with
+    /// the writer lock held, right after the push `before` was captured for.
+    fn follow_subtasks(
+        &self,
+        conn: &mut Connection,
+        clock: &mut Clock,
+        before: &RollupBefore,
+    ) -> AppResult<()> {
+        let now = system_time_ms();
+        let validated = {
+            let mat = self.read_materialized();
+            let changes = before.status_changes(&mat.state);
+            if changes.is_empty() {
+                return Ok(());
+            }
+            let mut batch = OpBatch::new(clock, now);
+            for (id, status) in changes {
+                batch.set_status(id, status);
+            }
+            Validated::by(&mat, batch.ops(), now, Author::Server)
+        };
+        for r in &validated.outcome.rejected {
+            tracing::error!(op_id = %r.op_id, code = r.code.as_str(), message = %r.message, "status from subtasks rejected");
         }
         self.persist(conn, clock, validated, &Source::Server, None, false, None)?;
         Ok(())

@@ -15,7 +15,7 @@ import { installDetailHistory, NARROW_LAYOUT } from "./state/back";
 import { isTauri } from "./platform/runtime";
 import { isUnauthorized } from "./sync/transport";
 import { navigate, parseRoute, route, type Route, type ViewName } from "./state/router";
-import { inboxCount, todayCount as countToday, waitingGroups } from "./state/selectors";
+import { feedbackTasks, inboxCount, todayCount as countToday, waitingGroups } from "./state/selectors";
 import { api, data, getEngine, pendingCount, ready, setNotifier, startSync, syncStatus, taskIndex } from "./state/store";
 import { captureOpen, deferRequest, detailId, handBackRequest, dropRequest, detailWide, detailWidth, helpOpen, openSearch, palette, setCaptureOpen, setDetailId, setHelpOpen, setSelectedId, sidebarHidden, structureEdit, toast, toggleSidebar } from "./state/ui";
 import { Logo } from "./components/Logo";
@@ -150,7 +150,10 @@ function Shell() {
   // What each list holds, beside its name: Heute's order with reminders (without the running flame) and who is waited on.
   const todayCount = createMemo(countToday);
   const waitingCount = createMemo(() => waitingGroups().reduce((n, g) => n + g.tasks.length, 0));
-  const countOf = (view: ViewName) => (view === "inbox" ? inboxCount() : view === "heute" ? todayCount() : view === "wartet" ? waitingCount() : 0);
+  // Rückfragen: an agent waits on an answer; Dev carries them like the inbox carries its count.
+  const askCount = createMemo(() => feedbackTasks().length);
+  const countOf = (view: ViewName) =>
+    view === "inbox" ? inboxCount() : view === "heute" ? todayCount() : view === "wartet" ? waitingCount() : view === "dev" ? askCount() : 0;
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
   return (
@@ -181,7 +184,11 @@ function Shell() {
                   <Icon name={item.icon} />
                   <span>{item.label}</span>
                   <Show when={countOf(item.view) > 0}>
-                    <span class="nav-count" classList={{ hot: item.view === "inbox" }}>
+                    <span
+                      class="nav-count"
+                      classList={{ hot: item.view === "inbox" || item.view === "dev" }}
+                      title={item.view === "dev" ? `${countOf("dev")} ${countOf("dev") === 1 ? "Rückfrage wartet" : "Rückfragen warten"} auf dich` : undefined}
+                    >
                       {countOf(item.view)}
                     </span>
                   </Show>
@@ -318,7 +325,7 @@ function Shell() {
         current={route().view}
         inert={covered()}
         countOf={countOf}
-        badgeOf={(view) => (view === "inbox" ? inboxCount() : 0)}
+        badgeOf={(view) => (view === "inbox" ? inboxCount() : view === "dev" ? askCount() : 0)}
         onSelect={(view) => navigate(parseRoute(`#/${view}`))}
       />
 

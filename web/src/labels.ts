@@ -3,13 +3,15 @@
 import type { AreaState, ForWhom, JsonValue, Location, PhoenixRole, PrChecks, PrReview, PrState, ProjectKind, ProjectStatus, Recurrence, RecurrenceFrom, RecurrenceUnit, Task, TaskStatus, TaskType, WeekdayCode, Weight } from "./sync/types";
 import { WEEKDAY_CODES } from "./sync/types";
 import { FOR_WHOM_KEYS, WEIGHT_KEYS, type ForWhomKey, type WeekBalance, type WeightKey } from "./sync/balance";
-import { dateFromLocal, formatDateLabel, parseDue } from "./sync/dates";
+import { dateFromLocal, formatDateLabel, formatInstant, parseDue } from "./sync/dates";
+import { hlcWallMs } from "./sync/hlc";
 import { parseRecurrence, sameRecurrence, weekdayOf } from "./sync/recurrence";
-import { data } from "./state/store";
+import { data, now } from "./state/store";
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   open: "Offen",
   in_progress: "In Arbeit",
+  feedback: "Rückfrage",
   review: "Review",
   blocked: "Blockiert",
   done: "Erledigt",
@@ -245,9 +247,9 @@ export function sourceLabel(source: string): string {
   return source;
 }
 
-/** Board columns; "review" only on dev boards. Dropped tasks are not shown on boards. */
+/** Board columns; "feedback" and "review" only on dev boards. Dropped tasks are not shown on boards. */
 export function boardStatuses(dev: boolean): TaskStatus[] {
-  return dev ? ["open", "in_progress", "review", "blocked", "done"] : ["open", "in_progress", "blocked", "done"];
+  return dev ? ["open", "in_progress", "feedback", "review", "blocked", "done"] : ["open", "in_progress", "blocked", "done"];
 }
 
 export function locationLabel(location: Location): string {
@@ -453,3 +455,9 @@ export const PR_CHECKS_LABELS: Record<PrChecks, string> = {
   success: "CI grün",
   failure: "CI rot",
 };
+
+/** German relative label for the wall time of an HLC ("vor 5 Min.", "gestern 14:02" …). */
+export function hlcLabel(hlc: string): string {
+  const ms = hlcWallMs(hlc);
+  return Number.isFinite(ms) ? formatInstant(new Date(ms).toISOString(), new Date(now())) : "";
+}

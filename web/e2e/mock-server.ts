@@ -24,7 +24,7 @@
 // a zi_ token: idempotent per external_id, 409 for a dead or completed target, 429
 // after 30 tasks per hour), follow-up instances of recurring tasks after each push
 // (3.1, calendar in mock-recurrence.ts, time zone of the mock process), the status rule
-// for `waiting_on` (not for `blocked_by`), and a subset of the core validation with the
+// for `waiting_on` (not for `blocked_by`), the parent following its subtasks, and a subset of the core validation with the
 // core's rejection codes (among them the recurrence rules of 2.5: shape of `recurrence`,
 // only with `due` and only on root tasks, `ref`/`recurrence_prev` only from the server).
 
@@ -118,7 +118,7 @@ const FIELDS: Record<string, string[]> = {
   goal: ["name", "emoji", "lead", "lead_per_week", "storm", "starts_on", "ends_on", "state", "rank", "timing_projects", "deleted"],
 };
 const ENUMS: Record<string, string[]> = {
-  "task.status": ["open", "in_progress", "review", "blocked", "done", "dropped"],
+  "task.status": ["open", "in_progress", "feedback", "review", "blocked", "done", "dropped"],
   "task.type": ["aufgabe", "bug", "feature"],
   "task.weight": ["brand", "glut", "rauch", "asche"],
   "task.for_whom": ["mich", "uns", "andere"],
@@ -373,10 +373,10 @@ function checkEntity(entity: EntityKind, id: string, pending: Map<string, Op[]>)
       }
       if (parent) return ["invalid_value", "Nur Aufgaben ohne übergeordnete Aufgabe können wiederkehren."];
     }
-    if (fields.type === "bug" || fields.type === "feature" || fields.status === "review") {
+    if (fields.type === "bug" || fields.type === "feature" || fields.status === "review" || fields.status === "feedback") {
       const project = effectiveProject(id, pending);
       const dev = project && aliveAfter("project", project, pending) && fieldsAfter("project", project, pending).kind === "dev";
-      if (!dev) return ["dev_only", "Bugs, Features und Review gibt es nur in Dev-Projekten."];
+      if (!dev) return ["dev_only", "Bugs, Features, Rückfragen und Review gibt es nur in Dev-Projekten."];
     }
   } else if (entity === "project") {
     if (!aliveAfter("area", String(fields.area_id), pending)) return ["invalid_reference", "Der Bereich existiert nicht."];
@@ -472,6 +472,7 @@ function push(ops: Op[], source: string) {
   }
   const completions = completionsBefore([...groups.values()].flat());
   const waiting = waitingBefore([...groups.values()].flat());
+  const subtasks = subtasksBefore([...groups.values()].flat());
   for (const op of ops) {
     const reason = verdict.get(op.op_id);
     if (reason) {
@@ -496,6 +497,7 @@ function push(ops: Op[], source: string) {
   if (groups.size > 0) {
     assignRefs();
     followWaiting(waiting);
+    followSubtasks(subtasks);
     if (followUps(completions) > 0) assignRefs();
     notify();
   }
@@ -592,6 +594,54 @@ function followWaiting(before: Map<string, { status: string; waiting: boolean }>
     if (status === "open" && waiting && !was.waiting) next = "blocked";
     if (status === "blocked" && was.waiting && !waiting && !openBlocker) next = "open";
     if (next) append({ op_id: createId(), entity: "task", entity_id: id, field: "status", value: next, hlc: serverHlc() }, "server");
+  }
+}
+
+/** Tasks whose status the push writes, with their status before it ("" = not live). */
+function subtasksBefore(ops: Op[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const op of ops) {
+    if (op.entity !== "task" || op.field !== "status" || out.has(op.entity_id)) continue;
+    const e = state.get(key("task", op.entity_id));
+    out.set(op.entity_id, e && e.fields.deleted?.value !== true ? String(e.fields.status?.value ?? "open") : "");
+  }
+  return out;
+}
+
+/**
+ * The parent follows its subtasks (zunder_core::rollup): only existing subtasks count (new ones
+ * change nothing); a subtask going into work starts an
+ * open parent, closing the last open one (at least one done) completes an open or running
+ * parent; a parent whose status the push wrote keeps it. Repeats one level up like the
+ * server's own pushes (a recurring parent completed here gets no next instance in the mock).
+ */
+function followSubtasks(before: Map<string, string>) {
+  let written = before;
+  while (written.size > 0) {
+    const next = new Map<string, string>();
+    for (const [id, was] of [...written].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      const e = state.get(key("task", id));
+      if (!e || e.fields.deleted?.value === true) continue;
+      const status = String(e.fields.status?.value ?? "open");
+      const parentId = typeof e.fields.parent_id?.value === "string" ? e.fields.parent_id.value : null;
+      if (!was || was === status || !parentId || written.has(parentId) || next.has(parentId) || !alive("task", parentId)) continue;
+      const parentStatus = String(state.get(key("task", parentId))!.fields.status?.value ?? "open");
+      const children = [...state.values()].filter((c) => c.entity === "task" && c.fields.parent_id?.value === parentId && c.fields.deleted?.value !== true);
+      const childStatus = (c: Entity) => String(c.fields.status?.value ?? "open");
+      let target: string | null = null;
+      if (["in_progress", "feedback", "review"].includes(status) && parentStatus === "open") target = "in_progress";
+      else if (
+        CLOSED.includes(status) &&
+        ["open", "in_progress"].includes(parentStatus) &&
+        children.every((c) => CLOSED.includes(childStatus(c))) &&
+        children.some((c) => childStatus(c) === "done")
+      )
+        target = "done";
+      if (!target) continue;
+      append({ op_id: createId(), entity: "task", entity_id: parentId, field: "status", value: target, hlc: serverHlc() }, "server");
+      next.set(parentId, parentStatus);
+    }
+    written = next;
   }
 }
 

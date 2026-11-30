@@ -57,8 +57,8 @@ const INSTRUCTIONS: &str = "Zunder ist eine persönliche Aufgabenverwaltung. \
 Struktur: Bereiche (areas) enthalten Projekte (projects, Art standard oder dev mit GitHub-Repo). \
 Jede Aufgabe liegt an genau einer Stelle (location): inbox (uneingeordnet, soll auf null), \
 loose (bewusst ohne Zuordnung), area oder project. Unteraufgaben (parent_id, beliebig tief) liegen \
-immer an der Stelle ihrer Wurzelaufgabe. Status (englische Codes): open, in_progress, review \
-(nur Dev-Projekte), blocked, done, dropped. Typen: aufgabe; bug und feature nur in Dev-Projekten. \
+immer an der Stelle ihrer Wurzelaufgabe. Status (englische Codes): open, in_progress, feedback \
+und review (beide nur Dev-Projekte), blocked, done, dropped. Typen: aufgabe; bug und feature nur in Dev-Projekten. \
 Ein Epic ist einfach eine Aufgabe mit Unteraufgaben (progress zeigt erledigt/gesamt). \
 Eine Aufgabe mit offenen Unteraufgaben schließt update_task (done/dropped) nur mit force: true; \
 ohne force kommt die Warnung open_subtasks und nichts wird geändert. \
@@ -74,7 +74,11 @@ haben; ihre Aufgaben bekommen dann vom Server eine feste Kennung (ref, ZUN-1, ZU
 Verschieben bleibt. IDs von Bereichen und Projekten liefert list_structure (die ID ist die zunder_id im Vault). \
 Dev-Modus: claim_task reserviert eine Aufgabe mit Ablaufzeit, plan, branch und pr_url halten \
 Ergebnisse fest; Zwischenstände gehören als Kommentar an die Aufgabe (add_comment), nicht in die \
-Beschreibung. Phönix: phoenix markiert Feuer-Schritte und Flammen einer ISO-Woche; \
+Beschreibung. Wartet ein Agent auf eine Antwort des Menschen (Frage, Entscheidung, Freigabe eines \
+Entwurfs), setzt er feedback (Oberfläche: „Rückfrage“) und stellt die Frage vorher als Kommentar; \
+die Oberfläche zeigt den letzten Kommentar als Frage. Antwortet der Mensch dort, kommt die Aufgabe \
+wieder auf in_progress. blocked bleibt für Warten auf andere Aufgaben, Dienste oder Dritte; review \
+heißt: PR wartet auf Review. Phönix: phoenix markiert Feuer-Schritte und Flammen einer ISO-Woche; \
 start_flame/stop_flame messen Deep-Work-Blöcke (mit Timing, falls angebunden). \
 Zeitangaben: due als JJJJ-MM-TT oder RFC 3339 mit Offset, remind_at als RFC 3339. \
 Wiederkehrende Aufgaben: recurrence ist der Rhythmus (every, unit day/week/month/year, \

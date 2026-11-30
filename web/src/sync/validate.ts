@@ -8,6 +8,7 @@ import { isDateOnly, isRfc3339, isValidDue, isValidFire } from "./dates";
 import { entityKey, EntityStore, wins, type EntityState } from "./merge";
 import {
   AREA_STATES,
+  DEV_STATUSES,
   FIELDS_BY_ENTITY,
   FOR_WHOMS,
   GOAL_STATES,
@@ -26,6 +27,7 @@ import {
   type JsonValue,
   type Location,
   type Op,
+  type TaskStatus,
 } from "./types";
 import { hlcWallMs } from "./hlc";
 import { recurrenceProblem } from "./recurrence";
@@ -652,11 +654,12 @@ class Checker {
 
     const type = taskType(t);
     const devType = type === "bug" || type === "feature";
-    const devStatus = taskStatus(t) === "review";
+    const status = taskStatus(t);
+    const devStatus = DEV_STATUSES.includes(status as TaskStatus);
     if (!devType && !devStatus) return;
     const effective = this.scratch.effectiveLocation(t.id);
     if (!effective || this.scratch.isDevLocation(effective)) return;
-    const what = devType ? `Typ „${type}“` : "Status „review“";
+    const what = devType ? `Typ „${type}“` : `Status „${status}“`;
     const isRoot = parent === null;
     const ownCause =
       this.changedAny("task", t.id, ["type", "status", "parent_id", "deleted"]) || (isRoot && this.changedAny("task", t.id, ["location"]));

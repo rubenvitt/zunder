@@ -9,6 +9,7 @@ import { placeTask, setStatus, shorten } from "../state/actions";
 import { data, now, taskIndex } from "../state/store";
 import { detailId, registerList, selectedId, setActiveBoard, setDetailId, setSelectedId, toast } from "../state/ui";
 import { EmptyState } from "./EmptyState";
+import { FeedbackQuote } from "./Feedback";
 import { Icon } from "./Icon";
 import { PrBadge } from "./PrBadge";
 import { prStatus } from "../state/prs";
@@ -46,6 +47,13 @@ export function Board(props: BoardProps) {
     return map;
   });
   const column = (status: TaskStatus) => columns().get(status) ?? [];
+  // Nothing waits on you: the Rückfrage column shrinks to a slim lane, so six columns fit beside
+  // the sidebar; it widens as soon as a card lies there (not while dragging over it: the board
+  // would shift under the pointer).
+  const boardColumns = () =>
+    statuses()
+      .map((s) => (s === "feedback" && column(s).length === 0 ? "minmax(132px, 0.55fr)" : "minmax(216px, 1fr)"))
+      .join(" ");
   const [doneExpanded, setDoneExpanded] = createSignal(false);
   const [archiveOpen, setArchiveOpen] = createSignal(false);
   /** What the column shows: done folds to the newest few unless expanded. */
@@ -120,12 +128,12 @@ export function Board(props: BoardProps) {
   }
 
   return (
-    <div class="board" role="region" aria-label={props.label}>
+    <div class="board" role="region" aria-label={props.label} style={{ "--board-cols": boardColumns() }}>
       <For each={statuses()}>
         {(status) => (
           <section
             class="board-column"
-            classList={{ "drop-active": dropTarget()?.status === status }}
+            classList={{ "drop-active": dropTarget()?.status === status, waiting: status === "feedback" && column(status).length > 0 }}
             data-status={status}
             onDragOver={(e) => {
               if (!dragId()) return;
@@ -146,7 +154,7 @@ export function Board(props: BoardProps) {
               if (id) move(id, status, target?.status === status ? target.index : column(status).length);
             }}
           >
-            <header class="board-column-head">
+            <header class="board-column-head" title={status === "feedback" ? "Ein Agent wartet auf deine Antwort" : undefined}>
               <span>{STATUS_LABELS[status]}</span>
               <span class="count">{column(status).length}</span>
             </header>
@@ -236,12 +244,21 @@ function Card(props: {
 }) {
   let ref: HTMLLIElement | undefined;
   const [subtasksOpen, setSubtasksOpen] = createSignal(false);
-  // Work has started below while the task itself still sits in open: offer moving it along, never do it on its own.
+  // Work has started below while the task itself still sits in open. The server starts the parent
+  // when an existing subtask starts (zunder_core::rollup); this offer covers what it leaves alone
+  // (e.g. a tree created or imported as it is, or a level between that is blocked).
   const readyToStart = () =>
     props.task.status === "open" &&
     taskIndex()
       .descendantsOf(props.task.id)
-      .some((t) => !t.deleted && t.status === "in_progress");
+      .some((t) => !t.deleted && (t.status === "in_progress" || t.status === "feedback" || t.status === "review"));
+  // A subtask waits on the owner's answer: the root card says so, the board only shows roots.
+  const askingBelow = () =>
+    props.task.status === "feedback"
+      ? undefined
+      : taskIndex()
+          .descendantsOf(props.task.id)
+          .find((t) => !t.deleted && t.status === "feedback");
   const project = () => {
     const loc = taskIndex().location(props.task);
     return loc.kind === "project" ? data.projects[loc.id] : undefined;
@@ -263,7 +280,7 @@ function Card(props: {
         ref = el;
       }}
       class="card"
-      classList={{ selected: props.selected, dragging: props.dragging }}
+      classList={{ selected: props.selected, dragging: props.dragging, asking: props.task.status === "feedback" }}
       data-task-id={props.task.id}
       draggable="true"
       onDragStart={(e) => props.onDragStart(e)}
@@ -282,6 +299,29 @@ function Card(props: {
         <RefButton task={props.task} idFallback={props.devDetails} />
       </span>
       <span class="task-title">{props.task.title}</span>
+      <Show when={props.task.status === "feedback"}>
+        <FeedbackQuote task={props.task} />
+      </Show>
+      <Show when={askingBelow()}>
+        {(sub) => (
+          <button
+            type="button"
+            class="ask-below"
+            title={`Rückfrage in der Unteraufgabe „${sub().title}“ öffnen`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setDetailId(sub().id);
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            draggable={false}
+          >
+            <Icon name="comment" size={12} />
+            <span>
+              Rückfrage in <span class="ask-below-title">{sub().ref ?? shorten(sub().title, 32)}</span>
+            </span>
+          </button>
+        )}
+      </Show>
       <TaskMeta task={props.task} />
       <Show when={taskIndex().progress(props.task.id).total > 0 || readyToClose() || prMerged() || readyToStart()}>
         <span class="card-subtasks-bar">

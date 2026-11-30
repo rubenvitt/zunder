@@ -314,6 +314,10 @@ fn dev_only_types_and_review() {
         NewTask::new("Review im Standardprojekt")
             .at(Location::Project { id: ids.standard })
             .with_status(TaskStatus::Review),
+        NewTask::new("Rückfrage im Standardprojekt")
+            .at(Location::Project { id: ids.standard })
+            .with_status(TaskStatus::Feedback),
+        NewTask::new("Rückfrage in der Inbox").with_status(TaskStatus::Feedback),
         NewTask::new("Bug im Bereich")
             .at(Location::Area { id: ids.area })
             .with_type(TaskType::Bug),
@@ -332,6 +336,10 @@ fn dev_only_types_and_review() {
         NewTask::new("Review")
             .at(Location::Project { id: ids.dev2 })
             .with_status(TaskStatus::Review),
+        NewTask::new("Rückfrage")
+            .at(Location::Project { id: ids.dev })
+            .with_status(TaskStatus::Feedback),
+        NewTask::subtask("Rückfrage-Unteraufgabe", ids.parent).with_status(TaskStatus::Feedback),
         NewTask::subtask("Feature-Unteraufgabe", ids.parent).with_type(TaskType::Feature),
     ];
     for new in allowed {
