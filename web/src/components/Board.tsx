@@ -244,12 +244,14 @@ function Card(props: {
 }) {
   let ref: HTMLLIElement | undefined;
   const [subtasksOpen, setSubtasksOpen] = createSignal(false);
-  // Work has started below while the task itself still sits in open: offer moving it along, never do it on its own.
+  // Work has started below while the task itself still sits in open. The server starts the parent
+  // when a subtask starts (zunder_core::rollup); this offer covers what it leaves alone (e.g. a
+  // tree pushed at once, or work started further down while the level between is blocked).
   const readyToStart = () =>
     props.task.status === "open" &&
     taskIndex()
       .descendantsOf(props.task.id)
-      .some((t) => !t.deleted && t.status === "in_progress");
+      .some((t) => !t.deleted && (t.status === "in_progress" || t.status === "feedback" || t.status === "review"));
   // A subtask waits on the owner's answer: the root card says so, the board only shows roots.
   const askingBelow = () =>
     props.task.status === "feedback"

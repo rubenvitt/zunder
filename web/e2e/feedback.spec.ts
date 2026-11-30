@@ -1,5 +1,5 @@
 // Rückfrage (status feedback, dev projects): the board shows who asks what, the detail answers
-// and hands back in one go, Dev counts the open questions.
+// and hands back in one go, Dev counts the open questions; parents follow their subtasks.
 
 import { expect, test } from "@playwright/test";
 import { card, entityFields, newId, openApp, prepare, Seeder, suffix } from "./fixtures";
@@ -63,6 +63,35 @@ test("Rückfrage gibt es nur in Dev-Projekten", async ({ page }) => {
   seeder.task(`Keller ${s}`, { location: { kind: "project", id: project }, status: "feedback" });
   const verdict = await seeder.send(page);
   expect(verdict.rejected.map((r) => r.code)).toContain("dev_only");
+});
+
+test("Elternaufgabe folgt ihren Unteraufgaben", async ({ page }) => {
+  const s = suffix();
+  const seeder = new Seeder();
+  const area = seeder.area(`Arbeit ${s}`);
+  const project = seeder.project(`Eltern ${s}`, area, { kind: "dev", repo: "example/app" });
+  const epic = seeder.task(`Oberaufgabe ${s}`, { location: { kind: "project", id: project } });
+  const first = seeder.task(`Erster Schritt ${s}`, { parent_id: epic });
+  seeder.task(`Zweiter Schritt ${s}`, { parent_id: epic, status: "done" });
+  await seeder.push(page);
+  await openApp(page, `#/bereiche/project/${project}`);
+
+  const column = (status: string) => page.locator(`.board-column[data-status="${status}"]`);
+  await expect(column("open").locator(".card", { hasText: `Oberaufgabe ${s}` })).toBeVisible();
+
+  // Starting a subtask starts the parent (the server's own push).
+  const c = card(page, `Oberaufgabe ${s}`);
+  await c.locator(".subtask-chip").click();
+  await c.locator(".subtask-title", { hasText: `Erster Schritt ${s}` }).click();
+  await page.getByLabel("Status").selectOption("in_progress");
+  await expect.poll(async () => (await entityFields(page, "task", epic)).status).toBe("in_progress");
+  await expect(column("in_progress").locator(".card", { hasText: `Oberaufgabe ${s}` })).toBeVisible();
+
+  // Finishing the last open one completes it.
+  await page.getByLabel("Status").selectOption("done");
+  await expect.poll(async () => (await entityFields(page, "task", first)).status).toBe("done");
+  await expect.poll(async () => (await entityFields(page, "task", epic)).status).toBe("done");
+  await expect(column("done").locator(".card", { hasText: `Oberaufgabe ${s}` })).toBeVisible();
 });
 
 test("Leere Rückfrage-Spalte ist schmal und nimmt Karten an", async ({ page }) => {

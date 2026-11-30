@@ -233,7 +233,8 @@ test("Board-Karte: mit Unteraufgabe in Arbeit die Aufgabe in Arbeit setzen", asy
   const project = seeder.project(`Start ${s}`, area, { kind: "dev", repo: "example/app" });
   const loc = { kind: "project", id: project };
   const epic = seeder.task(`Oberaufgabe ${s}`, { location: loc });
-  const branch = seeder.task(`Zweig ${s}`, { parent_id: epic });
+  // The level between is blocked by hand: the server starts no parent through it.
+  const branch = seeder.task(`Zweig ${s}`, { parent_id: epic, status: "blocked" });
   seeder.task(`Enkel ${s}`, { parent_id: branch, status: "in_progress" });
   const quiet = seeder.task(`Ruhig ${s}`, { location: loc });
   seeder.task(`Noch nicht begonnen ${s}`, { parent_id: quiet });

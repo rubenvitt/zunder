@@ -29,6 +29,7 @@ pub mod numbering;
 pub mod op;
 pub mod planning;
 pub mod recurrence;
+pub mod rollup;
 pub mod search;
 pub mod state;
 pub mod validate;
