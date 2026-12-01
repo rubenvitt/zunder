@@ -87,7 +87,11 @@ export function setStatus(id: string, status: TaskStatus, extra: Record<string, 
   if (task.status === status) return Object.keys(extra).length === 0 || updateTask(id, extra);
   const completes = isClosed(status) && !isClosed(task.status);
   const before = { ...task };
-  const ok = updateTask(id, { ...extra, status });
+  // A question set here has no summary of its own: the bar shows the question comment instead
+  // of the summary an earlier question left behind.
+  const fields: Record<string, JsonValue> = { ...extra, status };
+  if (status === "feedback" && task.ask_summary != null) fields.ask_summary = null;
+  const ok = updateTask(id, fields);
   if (ok && status === "done") warnIfOpenChildren(id);
   if (ok && completes) expectNextInstance(before);
   return ok;

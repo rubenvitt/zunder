@@ -28,6 +28,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0009_client_refs.sql"),
     include_str!("../migrations/0010_goals.sql"),
     include_str!("../migrations/0011_files.sql"),
+    include_str!("../migrations/0012_answer_tokens.sql"),
 ];
 
 /// The schema version this binary expects.
@@ -1514,6 +1515,109 @@ pub fn insert_intake_submission(
             task_id.to_string(),
             now
         ],
+    )?;
+    Ok(())
+}
+
+// ----- waiting tokens (answers to questions) ---------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnswerTokenRow {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub task_id: Id,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub revoked_at: Option<i64>,
+}
+
+const ANSWER_COLUMNS: &str = "id, user_id, task_id, created_at, expires_at, revoked_at";
+
+fn row_to_answer_token(row: &Row<'_>) -> rusqlite::Result<AnswerTokenRow> {
+    let task_id: String = row.get(2)?;
+    Ok(AnswerTokenRow {
+        id: parse_uuid_col(row, 0)?,
+        user_id: parse_uuid_col(row, 1)?,
+        task_id: Id::parse(&task_id).ok_or_else(|| {
+            rusqlite::Error::FromSqlConversionFailure(
+                2,
+                rusqlite::types::Type::Text,
+                anyhow!("ungültige ID in der Datenbank: {task_id}").into(),
+            )
+        })?,
+        created_at: row.get(3)?,
+        expires_at: row.get(4)?,
+        revoked_at: row.get(5)?,
+    })
+}
+
+pub fn insert_answer_token(
+    conn: &Connection,
+    token: &AnswerTokenRow,
+    hash: &str,
+) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT INTO answer_tokens (id, user_id, task_id, token_hash, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            token.id.to_string(),
+            token.user_id.to_string(),
+            token.task_id.to_string(),
+            hash,
+            token.created_at,
+            token.expires_at
+        ],
+    )?;
+    Ok(())
+}
+
+/// The waiting token with this hash, revoked or not.
+pub fn find_answer_token_by_hash(
+    conn: &Connection,
+    hash: &str,
+) -> anyhow::Result<Option<AnswerTokenRow>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {ANSWER_COLUMNS} FROM answer_tokens WHERE token_hash = ?1"),
+            [hash],
+            row_to_answer_token,
+        )
+        .optional()?)
+}
+
+/// Records a use: the new `expires_at` and `last_used_at`; `false` when the
+/// token was revoked in the meantime.
+pub fn use_answer_token(
+    conn: &Connection,
+    id: Uuid,
+    expires_at: i64,
+    now: i64,
+) -> anyhow::Result<bool> {
+    let changed = conn.execute(
+        "UPDATE answer_tokens SET expires_at = ?2, last_used_at = ?3 \
+         WHERE id = ?1 AND revoked_at IS NULL",
+        params![id.to_string(), expires_at, now],
+    )?;
+    Ok(changed == 1)
+}
+
+pub fn revoke_answer_token(conn: &Connection, id: Uuid, now: i64) -> anyhow::Result<()> {
+    conn.execute(
+        "UPDATE answer_tokens SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL",
+        params![id.to_string(), now],
+    )?;
+    Ok(())
+}
+
+/// Revokes every active waiting token of a task.
+pub fn revoke_answer_tokens_of_task(
+    conn: &Connection,
+    task_id: Id,
+    now: i64,
+) -> anyhow::Result<()> {
+    conn.execute(
+        "UPDATE answer_tokens SET revoked_at = ?2 WHERE task_id = ?1 AND revoked_at IS NULL",
+        params![task_id.to_string(), now],
     )?;
     Ok(())
 }

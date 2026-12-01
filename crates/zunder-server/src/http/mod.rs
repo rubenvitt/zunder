@@ -5,11 +5,13 @@
 //! endpoints under `/api/tasks/{id}/flame/*`, the calendar feed under
 //! `/calendar/<token>.ics` (its own token, [`calendar`]) and
 //! `/api/calendar.ics`, intake channels under `/intake/v1/…` (their own
-//! token, [`intake`]). Protected routes use
+//! token, [`intake`]), the wait for an answer under `/ask/v1/answer` (its
+//! own token, [`ask`]). Protected routes use
 //! [`crate::auth::middleware::require_auth`] and the [`crate::auth::Principal`]
 //! extractor and call into [`App`].
 
 pub mod api;
+pub mod ask;
 pub mod auth_routes;
 pub mod calendar;
 pub mod extract;
@@ -51,6 +53,7 @@ pub fn router(app: App, oidc: Option<Arc<OidcClient>>) -> Router {
         .nest("/api", api)
         .merge(calendar::routes())
         .merge(intake::routes(app.clone()))
+        .merge(ask::routes(app.clone()))
         .merge(crate::mcp::routes())
         .merge(crate::oauth::routes::routes(
             crate::oauth::routes::OAuthState::new(app.clone()),

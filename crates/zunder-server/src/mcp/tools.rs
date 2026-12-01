@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Map, Value};
 use time::Date;
+use uuid::Uuid;
 use zunder_core::balance;
 use zunder_core::defer::{self, DeferTarget, FREE_DEFERRALS};
 use zunder_core::hlc::system_time_ms;
@@ -113,6 +114,7 @@ pub fn list() -> Value {
 pub async fn call(
     app: &App,
     source: Source,
+    user_id: Uuid,
     name: &str,
     args: Map<String, Value>,
 ) -> Option<Value> {
@@ -121,7 +123,7 @@ pub async fn call(
     let result = match refuse_server_fields(&args)
         .and_then(|()| args.check(def.properties(), def.required()))
     {
-        Ok(()) => dispatch(app, source, name, &args).await,
+        Ok(()) => dispatch(app, source, user_id, name, &args).await,
         Err(e) => Err(e),
     };
     Some(tool_result(result))
@@ -161,12 +163,18 @@ fn tool_result(result: AppResult<Value>) -> Value {
     }
 }
 
-async fn dispatch(app: &App, source: Source, name: &str, args: &Args) -> AppResult<Value> {
+async fn dispatch(
+    app: &App,
+    source: Source,
+    user_id: Uuid,
+    name: &str,
+    args: &Args,
+) -> AppResult<Value> {
     match name {
         "filter_tasks" => filter_tasks(app, args).await,
         "get_task" => get_task(app, args),
-        "create_task" => create_task(app, source, args).await,
-        "update_task" => update_task(app, source, args).await,
+        "create_task" => create_task(app, source, user_id, args).await,
+        "update_task" => update_task(app, source, user_id, args).await,
         "defer_task" => defer_task(app, source, args).await,
         "move_task" => move_task(app, source, args).await,
         "delete_task" => delete_task(app, source, args).await,
@@ -870,7 +878,7 @@ async fn task_history(app: &App, args: &Args) -> AppResult<Value> {
 
 // ----- task changes ---------------------------------------------------------------
 
-async fn create_task(app: &App, source: Source, args: &Args) -> AppResult<Value> {
+async fn create_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> AppResult<Value> {
     let title = args.raw("title").cloned().unwrap_or(Value::Null);
     let location = args
         .value("location")
@@ -878,7 +886,7 @@ async fn create_task(app: &App, source: Source, args: &Args) -> AppResult<Value>
         .unwrap_or_else(|| Location::Inbox.to_value());
     let parent = args.task_link("parent_id")?.flatten();
     let mut fields = present(args, TASK_FIELDS, false);
-    refuse_feedback_without_summary(None, &fields)?;
+    let asks = enters_feedback(None, &fields);
     if let Some(ack) = undated_ack_value(args)?.filter(|v| !v.is_null()) {
         fields.push((ft::UNDATED_ACK, ack));
     }
@@ -901,6 +909,11 @@ async fn create_task(app: &App, source: Source, args: &Args) -> AppResult<Value>
                 if let Some(id) = db::task_client_ref(locked.conn(), owner, key)? {
                     return Ok(((id, true), Vec::new()));
                 }
+            }
+            // Outside a dev project the core refuses `feedback` (`dev_only`);
+            // only a question it would take needs a summary.
+            if asks && locked.read(|s| feedback_target_is_dev(s, &location, parent.as_ref())) {
+                require_ask_summary(&fields)?;
             }
             let id = zunder_core::ids::new_id();
             let record = |conn: &Connection| match &client_ref {
@@ -936,7 +949,34 @@ async fn create_task(app: &App, source: Source, args: &Args) -> AppResult<Value>
         result["existing"] = Value::Bool(existing);
         result["deleted"] = Value::Bool(deleted);
     }
+    // A retry whose first answer got lost gets a fresh token as long as the
+    // task still waits for the owner.
+    let waits = if existing {
+        app.read(|s| {
+            s.task(id)
+                .is_some_and(|t| !t.deleted && t.status == TaskStatus::Feedback)
+        })
+    } else {
+        asks
+    };
+    if waits {
+        result["answer_wait"] = to_json(&app.issue_answer_token(user_id, id).await?)?;
+    }
     Ok(result)
+}
+
+/// Whether a new task would land in a live dev project: the location of its
+/// parent's root for a subtask, its own location otherwise. `false` when the
+/// location or parent does not resolve (the core refuses those).
+fn feedback_target_is_dev(state: &State, location: &Value, parent: Option<&TaskRef>) -> bool {
+    let target = match parent {
+        Some(parent) => parent
+            .resolve(state, false)
+            .ok()
+            .and_then(|id| state.effective_location(id)),
+        None => serde_json::from_value::<Location>(location.clone()).ok(),
+    };
+    target.is_some_and(|l| state.is_dev_location(l))
 }
 
 /// `client_ref` of create_task: 1–128 characters from `A–Z`, `a–z`, `0–9`
@@ -1017,7 +1057,7 @@ fn take(fields: &mut Vec<(&'static str, Value)>, key: &str) -> Option<Value> {
     Some(fields.remove(pos).1)
 }
 
-async fn update_task(app: &App, source: Source, args: &Args) -> AppResult<Value> {
+async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> AppResult<Value> {
     let target = args.task_ref()?;
     let mut fields = present(args, &[ft::TITLE], true);
     fields.extend(present(args, TASK_FIELDS, true));
@@ -1041,9 +1081,9 @@ async fn update_task(app: &App, source: Source, args: &Args) -> AppResult<Value>
         return Err(invalid("Keine Änderung angegeben."));
     }
     let closes = status_given(&fields).is_some_and(TaskStatus::is_closed);
-    let ((id, next_task), warnings) = app
+    let ((id, next_task, asks), warnings) = app
         .locked(move |locked| {
-            let ((id, watched), warnings) = locked.commit_atomic(
+            let ((id, watched, asks), warnings) = locked.commit_atomic(
                 &source,
                 move |state, batch| {
                     let id = target.resolve(state, false)?;
@@ -1052,6 +1092,9 @@ async fn update_task(app: &App, source: Source, args: &Args) -> AppResult<Value>
                         refuse_close_with_open_subtasks(state, &task, &fields)?;
                     }
                     refuse_feedback_without_summary(Some(&task), &fields)?;
+                    // Also when it already waits: the agent lost its token
+                    // and gets a fresh one.
+                    let asks = status_given(&fields) == Some(TaskStatus::Feedback);
                     refuse_invalid_recurrence(&fields, Some(&task), task.parent_id.is_some())?;
                     // Instances that existed before, to tell the one this
                     // call makes the server create (contract 3.1).
@@ -1070,7 +1113,7 @@ async fn update_task(app: &App, source: Source, args: &Args) -> AppResult<Value>
                             batch.set_task(id, field, value);
                         }
                     }
-                    Ok((id, watched))
+                    Ok((id, watched, asks))
                 },
                 None,
             )?;
@@ -1084,11 +1127,16 @@ async fn update_task(app: &App, source: Source, args: &Args) -> AppResult<Value>
                         .and_then(|n| TaskView::build(state, n, now, false))
                 })
             });
-            Ok(((id, next_task), warnings))
+            Ok(((id, next_task, asks), warnings))
         })
         .await?;
     let mut result = task_result(app, id, &warnings)?;
     result["next_task"] = to_json(&next_task)?;
+    // A question (new or asked again): the agent gets what it needs to wait
+    // for the answer.
+    if asks {
+        result["answer_wait"] = to_json(&app.issue_answer_token(user_id, id).await?)?;
+    }
     Ok(result)
 }
 
@@ -1270,6 +1318,11 @@ fn refuse_feedback_without_summary(
     if !enters_feedback(task, fields) {
         return Ok(());
     }
+    require_ask_summary(fields)
+}
+
+/// The `ask_summary_missing` refusal unless the call sets a summary.
+fn require_ask_summary(fields: &[(&'static str, Value)]) -> AppResult<()> {
     let given = fields
         .iter()
         .any(|(k, v)| *k == ft::ASK_SUMMARY && !v.is_null());

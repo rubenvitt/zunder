@@ -97,6 +97,8 @@ Die Area-`id` **ist** die `zunder_id` im Vault-Frontmatter. Gleiches gilt für P
 | `plan` | Markdown-String |
 | `branch` | String |
 | `pr_url` | http(s)-URL |
+| `session_url` | http(s)-URL (Chat des Agenten) |
+| `ask_summary` | String, eine Zeile, nicht leer, höchstens 120 Zeichen (Kurzfassung der Rückfrage) |
 | `timing_ref` | String (ID des Timing-Eintrags) |
 | `flame_started_at`, `flame_ended_at` | RFC 3339 (Fallback, Abschnitt 6 der Spec) |
 | `clickup_id` | String |

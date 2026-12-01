@@ -49,13 +49,16 @@ der Weg dorthin ein Klick sein.
   `types.ts`, `model.ts`, `validate.ts`).
 - Die Oberfläche zeigt `ask_summary` nur im Status `feedback`. Ein Leeren beim Verlassen ist nicht
   nötig, weil jeder neue Wechsel auf `feedback` über MCP eine frische Kurzfassung verlangt (s. u.).
+  Setzt die Oberfläche selbst `feedback`, leert sie `ask_summary` im selben Schritt; die Leiste
+  zeigt dann den Frage-Kommentar statt der Kurzfassung einer früheren Frage.
 
 ### MCP
 
 - `update_task`: Felder `session_url` und `ask_summary`. Setzt der Aufruf `status: feedback` und
   war die Aufgabe noch nicht in `feedback`, ist `ask_summary` Pflicht im selben Aufruf; sonst
   Ablehnung mit deutscher Meldung („Rückfrage braucht eine Kurzfassung (ask_summary), die Frage
-  selbst vorher als Kommentar“). Nichts wird geändert.
+  selbst vorher als Kommentar“). Nichts wird geändert. `create_task` prüft die Kurzfassung nur,
+  wenn die Aufgabe in einem Dev-Projekt landet; sonst kommt zuerst `dev_only`.
 - `claim_task`: optionaler Parameter `session_url`.
 - Server-Anleitung: Vor `feedback` die vollständige Frage als Kommentar, dann `update_task` mit
   `status: feedback` und `ask_summary`; `session_url` bei `claim_task` setzen, wenn der Agent eine
@@ -70,23 +73,35 @@ Ein dauerhafter API-Token ist dabei ausdrücklich unerwünscht.
 - **Warte-Token pro Rückfrage:** Setzt `update_task` eine Aufgabe auf `feedback`, erzeugt der
   Server einen eng begrenzten Token und gibt ihn im Ergebnis zurück
   (`answer_wait: { url, token, expires_at, command }`).
-  - Gilt nur für `GET /api/tasks/{id}/answer` genau dieser Aufgabe, nur lesend.
+  - Gilt nur für `GET /ask/v1/answer` und nur für genau diese Aufgabe (die Aufgabe ergibt sich
+    aus dem Token), nur lesend. `/api` und `/mcp` nehmen ihn nie an, `/ask` nimmt weder API-Token
+    noch Sitzung.
   - Gleitende Gültigkeit: 3 Std. ab letzter Verwendung, jede Anfrage verlängert; harte Obergrenze
     7 Tage ab Ausstellung.
   - Ungültig, sobald der Endpunkt die Antwort ausgeliefert hat, die Aufgabe gelöscht ist oder eine
     neue Rückfrage derselben Aufgabe einen neuen Token bekommt.
+  - Rückweg bei verlorenem Token: `update_task` mit `status: feedback` auf einer Aufgabe, die schon
+    in `feedback` ist, gibt einen neuen Token aus (ohne neue Kurzfassung) und macht den alten
+    ungültig. Ebenso liefert eine Wiederholung von `create_task` mit `client_ref` (`existing:
+    true`) einen neuen Token, solange die Aufgabe in `feedback` ist.
   - Gespeichert nur als Hash in eigener Tabelle `answer_tokens` (id, token_hash, user_id, task_id,
     created_at, expires_at, last_used_at, revoked_at); taucht in keiner Token-Liste der
     Einstellungen auf.
-- **Endpunkt** `GET /api/tasks/{id}/answer?wait=<s>` (Bearer = Warte-Token; Wartezeit höchstens
-  300 s, damit Proxys die Verbindung nicht kappen): hält die Anfrage über den vorhandenen
-  Änderungs-Broadcast (`app.subscribe()`) offen, bis die Aufgabe `feedback` verlässt.
+- **Endpunkt** `GET /ask/v1/answer?wait=<s>` (Bearer = Warte-Token; Wartezeit höchstens und
+  standardmäßig 300 s, damit Proxys die Verbindung nicht kappen): hält die Anfrage über den
+  vorhandenen Änderungs-Broadcast (`app.subscribe()`) offen, bis die Aufgabe `feedback` verlässt;
+  endet beim Herunterfahren wie `/api/sync/events`. Er liegt außerhalb von `/api` (wie
+  `/intake`), weil `/api` nur API-Token und Sitzungen kennt.
   - `200` mit `{ status, answer: [Kommentare des Menschen nach der Frage] }`.
   - `204` bei Ablauf der Wartezeit ohne Änderung.
-  - `410` bei abgelaufenem/verbrauchtem Token oder gelöschter Aufgabe; `401` sonst.
-- **`command`** ist eine fertige Shell-Schleife (curl, wiederholt bei 204, endet bei 200/410 mit
-  der Ausgabe), die der Agent im Hintergrund startet und dann seinen Zug beendet. Die
-  MCP-Anleitung sagt das so.
+  - `410` bei abgelaufenem/verbrauchtem Token oder gelöschter Aufgabe; `401` sonst. Die Meldung
+    beim Token nennt den Rückweg: „Warte-Token abgelaufen oder Antwort schon ausgeliefert – Antwort
+    mit get_task lesen; einen neuen Token gibt update_task mit status: feedback.“
+- **`command`** ist eine fertige Shell-Schleife (curl), die der Agent im Hintergrund startet und
+  dann seinen Zug beendet: `204` fragt sofort neu, `200` gibt die Antwort aus und endet; nur bei
+  Netzfehler (`000`), `408`, `429` und `5xx` wartet sie 15 s und versucht es wieder. Jeder andere
+  Code (`410`, `401`, `404`, …) beendet sie mit Code und Antwortkörper, damit der Agent aufwacht
+  und ihn liest. Die MCP-Anleitung sagt das so, samt Rückweg bei `410`.
 - Voraussetzung in Cloud-Umgebungen: Der Zunder-Host steht in den erlaubten Hosts. Ein Secret ist
   nicht nötig.
 - Grenzen: Hintergrundbefehle laufen höchstens 2 Std.; danach wacht der Agent kurz auf und startet

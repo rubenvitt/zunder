@@ -586,7 +586,7 @@ async fn feedback_is_a_dev_status() {
         &s,
         &t,
         "create_task",
-        json!({"title": "Frage", "status": "feedback", "ask_summary": "Welche Variante?", "location": {"kind": "project", "id": std_project}}),
+        json!({"title": "Frage", "status": "feedback", "location": {"kind": "project", "id": std_project}}),
     )
     .await;
     assert_eq!(code, "dev_only");
@@ -638,6 +638,15 @@ async fn feedback_needs_a_summary() {
         &t,
         "create_task",
         json!({"title": "Frage", "status": "feedback", "location": {"kind": "project", "id": dev}}),
+    )
+    .await;
+    assert_eq!(code, "ask_summary_missing");
+    // A subtask lands where its root is: in the dev project.
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "create_task",
+        json!({"title": "Teilfrage", "status": "feedback", "parent_id": task}),
     )
     .await;
     assert_eq!(code, "ask_summary_missing");

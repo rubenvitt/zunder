@@ -20,6 +20,10 @@ pub enum AppError {
     BadRequest { code: &'static str, message: String },
     #[error("{0}")]
     Conflict(String),
+    /// The credential was valid once but is used up, expired or its object
+    /// is gone.
+    #[error("{0}")]
+    Gone(String),
     #[error("{0}")]
     PayloadTooLarge(String),
     /// Rate limit hit; the response carries `Retry-After` (seconds).
@@ -49,6 +53,7 @@ impl AppError {
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
             AppError::BadRequest { .. } => StatusCode::BAD_REQUEST,
             AppError::Conflict(_) => StatusCode::CONFLICT,
+            AppError::Gone(_) => StatusCode::GONE,
             AppError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             AppError::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
             AppError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
@@ -63,6 +68,7 @@ impl AppError {
             AppError::NotFound(_) => "not_found",
             AppError::BadRequest { code, .. } => code,
             AppError::Conflict(_) => "conflict",
+            AppError::Gone(_) => "gone",
             AppError::PayloadTooLarge(_) => "payload_too_large",
             AppError::TooManyRequests { .. } => "too_many_requests",
             AppError::Unavailable(_) => "unavailable",

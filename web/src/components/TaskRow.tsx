@@ -85,7 +85,8 @@ function PersonalChips(props: { task: Task }) {
   );
 }
 
-export function TaskMeta(props: { task: Task; showLocation?: boolean; showRef?: boolean; showProgress?: boolean; waitingStill?: boolean; quietDue?: boolean }) {
+/** `askMarked`: the card marks a question itself (board), so the status chip would say "Rückfrage" twice. */
+export function TaskMeta(props: { task: Task; showLocation?: boolean; showRef?: boolean; showProgress?: boolean; waitingStill?: boolean; quietDue?: boolean; askMarked?: boolean }) {
   const progress = () => taskIndex().progress(props.task.id);
   return (
     <span class="task-meta">
@@ -97,7 +98,7 @@ export function TaskMeta(props: { task: Task; showLocation?: boolean; showRef?: 
       <Show when={props.task.type !== "aufgabe"}>
         <span class={`chip chip-type-${props.task.type}`}>{TYPE_LABELS[props.task.type]}</span>
       </Show>
-      <Show when={props.task.status !== "open" && props.task.status !== "done"}>
+      <Show when={props.task.status !== "open" && props.task.status !== "done" && !(props.askMarked && props.task.status === "feedback")}>
         <span class={`chip chip-status-${props.task.status}`}>{STATUS_LABELS[props.task.status]}</span>
       </Show>
       <Show when={!isClosed(props.task.status) && taskIndex().openBlockersOf(props.task)}>

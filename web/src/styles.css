@@ -1868,8 +1868,6 @@ h2.tone-violet::before {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(216px, 1fr);
-  /* Set by the board: an empty Rückfrage column is a slim lane (still a drop target). */
-  grid-template-columns: var(--board-cols, none);
   gap: 0.55rem;
   overflow-x: auto;
   padding-bottom: 1rem;
@@ -1909,26 +1907,6 @@ h2.tone-violet::before {
 .board-column[data-status="in_progress"] .board-column-head::before {
   border-color: var(--info);
   background: var(--info);
-}
-.board-column[data-status="feedback"] .board-column-head::before {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-/* Rückfrage: the one column where the ball lies with you. It glows only while it holds cards. */
-.board-column.waiting {
-  background: color-mix(in srgb, var(--accent-softer) 70%, var(--surface-2));
-  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
-}
-.board-column.waiting .board-column-head {
-  color: var(--accent-fg);
-}
-.board-column.waiting .board-column-head::before {
-  animation: ask-pulse 2.4s ease-in-out infinite;
-}
-@keyframes ask-pulse {
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
-  }
 }
 .board-column[data-status="review"] .board-column-head::before {
   border-color: var(--violet);
@@ -5399,7 +5377,7 @@ button.jev-chip:focus-visible {
 
 /* ---- Rückfrage (status feedback) ---------------------------------------------- */
 
-/* Card: the agent's question, a few calm lines under the title. */
+/* Card: an accent edge and a small "Rückfrage" tag; the bar above the board says what it asks. */
 .card.asking {
   box-shadow:
     inset 3px 0 0 var(--accent),
@@ -5412,42 +5390,173 @@ button.jev-chip:focus-visible {
     0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--border)),
     var(--shadow);
 }
-.ask-quote {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.4rem 0.55rem 0.45rem;
-  border-radius: var(--radius-xs);
-  background: var(--accent-softer);
-  font-size: 0.8rem;
-  line-height: 1.4;
-}
-.ask-quote-head {
+.card-asking {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.25rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--accent-softer);
   color: var(--accent-fg);
+  font-size: 0.72rem;
   font-weight: 600;
-  font-size: 0.74rem;
+  white-space: nowrap;
 }
 .ask-author {
   font-family: var(--mono);
   font-size: 0.95em;
 }
-.ask-quote-text {
-  color: var(--text-2);
-  white-space: pre-line;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+/* Bar "Wartet auf dich" above the board: a calm strip with an accent edge, one line per question. */
+.ask-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 0.75rem;
+  margin: 0 0 0.75rem;
+  padding: 0.45rem 0.5rem 0.4rem 0.85rem;
+  border-radius: var(--radius-small);
+  background: var(--accent-softer);
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.ask-bar-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  color: var(--accent-fg);
+  font-size: 0.8rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.ask-bar-count {
+  font-variant-numeric: tabular-nums;
+}
+.ask-bar-more {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--accent-fg);
+}
+.ask-bar-list {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 0 -0.35rem;
+  padding: 0;
+  list-style: none;
+}
+.ask-entry {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  min-height: 2.1rem;
+  padding: 0.1rem 0.15rem 0.1rem 0.35rem;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.ask-entry + .ask-entry {
+  border-top: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 0;
+}
+.ask-entry:hover {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+.ask-entry .ref-button {
+  flex: none;
+}
+.ask-entry-open {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  flex: 1;
+  min-width: 0;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ask-entry-open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ask-entry-text {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.86rem;
+  font-weight: 550;
 }
-.ask-quote.answered {
-  background: var(--surface-2);
-}
-.ask-quote.answered .ask-quote-head {
+.ask-entry-meta {
+  display: inline-flex;
+  gap: 0.5rem;
+  flex: none;
   color: var(--muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ask-entry-project {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ask-entry-state {
+  color: var(--text-2);
+}
+/* Answered, not yet handed back: still listed, but it no longer calls. */
+.ask-entry.answered .ask-entry-text {
+  color: var(--text-2);
+  font-weight: 400;
+}
+/* The chat slot keeps its width on rows without a link, so the ages line up. */
+.ask-entry-chat {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 4.6rem;
+}
+.ask-chat {
+  color: var(--accent-fg);
+}
+.ask-chat-icon {
+  display: none;
+}
+@media (max-width: 900px) {
+  .ask-bar {
+    padding: 0.5rem 0.4rem 0.45rem 0.8rem;
+  }
+  .ask-entry {
+    align-items: center;
+    padding: 0.2rem 0.1rem 0.2rem 0.35rem;
+  }
+  .ask-entry-open {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.1rem;
+  }
+  .ask-entry-chat {
+    min-width: 0;
+  }
+  .ask-chat {
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
+  }
+  .ask-chat-text {
+    display: none;
+  }
+  .ask-chat-icon {
+    display: inline-flex;
+  }
 }
 
 /* Root card: a subtask asks. */
@@ -5561,7 +5670,6 @@ button.jev-chip:focus-visible {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .board-column.waiting .board-column-head::before,
   .comment.flash {
     animation: none;
   }

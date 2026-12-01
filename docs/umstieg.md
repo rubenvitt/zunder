@@ -186,7 +186,7 @@ Status (MCP-Code → Anzeige):
 |---------------|------------|---------------------------------------------|
 | `open`        | Offen      | noch nicht begonnen (Standard)              |
 | `in_progress` | In Arbeit  | wird gerade bearbeitet                      |
-| `feedback`    | Rückfrage  | nur in Dev-Projekten: wartet auf meine Antwort |
+| `feedback`    | Rückfrage  | nur in Dev-Projekten: wartet auf meine Antwort (Leiste „Wartet auf dich“, Karte bleibt in „In Arbeit“) |
 | `review`      | Review     | nur in Dev-Projekten: PR offen              |
 | `blocked`     | Blockiert  | wartet auf andere Aufgaben, Dienste, Dritte |
 | `done`        | Erledigt   | abgeschlossen                               |
@@ -194,7 +194,17 @@ Status (MCP-Code → Anzeige):
 
 Werkzeuge erwarten und liefern immer den Code, nie die Anzeige.
 Übergänge sind frei (auch `done` → `open`); `feedback` und `review` nur in
-Dev-Projekten. Vor `feedback` die Frage als Kommentar stellen (`add_comment`).
+Dev-Projekten.
+
+Rückfrage-Ablauf für Agenten:
+1. Die vollständige Frage als Kommentar stellen (`add_comment`).
+2. `update_task` mit `status: feedback` und `ask_summary` (Kurzfassung, eine Zeile, höchstens 120 Zeichen; ohne sie lehnt der Server ab). Die Leiste „Wartet auf dich“ zeigt sie samt Link zum Chat.
+3. Das Ergebnis enthält `answer_wait: { url, token, expires_at, command }`. `command` im Hintergrund starten und den Zug beenden: Die Schleife (`curl` auf `GET /ask/v1/answer?wait=…`) kostet keine Tokens und endet, sobald die Aufgabe `feedback` verlässt; sie liefert dann die Antwort (Kommentare nach der Frage). Das Token gilt nur für diese eine Aufgabe, nur lesend, 3 Stunden ab letzter Nutzung (höchstens 7 Tage) und ist kein API-Token. Es wird ungültig, sobald die Antwort ausgeliefert ist, die Aufgabe gelöscht wird oder eine neue Rückfrage einen neuen Token bekommt. Endet die Schleife mit `HTTP 410` („Warte-Token abgelaufen oder Antwort schon ausgeliefert“), die Antwort mit `get_task` lesen; einen neuen Token gibt `update_task` mit `status: feedback` (auch wenn die Aufgabe schon wartet, ohne neue Kurzfassung). Andere Fehler (`401`, `404`) beenden die Schleife ebenfalls mit Code und Meldung; nur Netzfehler, `408`, `429` und `5xx` wiederholt sie nach 15 Sekunden.
+4. `session_url` (teilbare Chat-URL) bei `claim_task` mitgeben oder später mit `update_task` setzen; sie speist „Chat ↗“ in der Leiste.
+
+Läuft der Agent in einer Cloud-Umgebung, muss der Zunder-Host (`zunder.rubeen.dev`) in deren erlaubten Hosts stehen; ein Secret ist nicht nötig. Hintergrundbefehle laufen höchstens 2 Stunden, danach den Befehl neu starten (gleiches Token).
+
+Das Board eines Dev-Projekts hat 5 Spalten (Offen, In Arbeit, Review, Blockiert, Erledigt); Rückfragen stehen als markierte Karten in „In Arbeit“ und zusätzlich in der Leiste „Wartet auf dich“ über dem Board.
 Erledigte und verworfene Aufgaben verschwinden nach 3 Tagen aus den
 Standardansichten; `filter_tasks` braucht dafür `include_closed: true`.
 

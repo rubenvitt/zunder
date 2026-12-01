@@ -26,13 +26,11 @@ test("Board verschieben per Drag & Drop und Tastatur", async ({ page }) => {
   await expect(inProgress.locator(".card", { hasText: `Karte A ${s}` })).toBeVisible();
   await expect.poll(async () => (await entityFields(page, "task", a)).status).toBe("in_progress");
 
-  // Keyboard: select card B and move it three columns to the right (open → in_progress → feedback → review).
+  // Keyboard: select card B and move it two columns to the right (open → in_progress → review).
   await card(page, `Karte B ${s}`).click();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Shift+L");
   await expect(inProgress.locator(".card", { hasText: `Karte B ${s}` })).toBeVisible();
-  await page.keyboard.press("Shift+L");
-  await expect(board.locator('.board-column[data-status="feedback"] .card', { hasText: `Karte B ${s}` })).toBeVisible();
   await page.keyboard.press("Shift+L");
   await expect(board.locator('.board-column[data-status="review"] .card', { hasText: `Karte B ${s}` })).toBeVisible();
   await expect.poll(async () => (await entityFields(page, "task", b)).status).toBe("review");
@@ -42,6 +40,41 @@ test("Board verschieben per Drag & Drop und Tastatur", async ({ page }) => {
   await expect(page.locator(".task-row", { hasText: `Karte A ${s}` })).toBeVisible();
   await page.keyboard.press("v");
   await expect(board).toBeVisible();
+});
+
+test("Rückfrage-Karten liegen in „In Arbeit“ und bleiben es beim Umsortieren", async ({ page }) => {
+  const s = suffix();
+  const seeder = new Seeder();
+  const area = seeder.area(`Arbeit ${s}`);
+  const project = seeder.project(`Frage ${s}`, area, { kind: "dev", repo: "example/app" });
+  const loc = { kind: "project", id: project };
+  const first = seeder.task(`Erste ${s}`, { location: loc, status: "in_progress" });
+  const asking = seeder.task(`Rückfrage ${s}`, { location: loc, status: "feedback" });
+  await seeder.push(page);
+  await openApp(page, `#/bereiche/project/${project}`);
+
+  const board = page.getByRole("region", { name: `Board Frage ${s}` });
+  await expect(board.locator(".board-column-head")).toHaveCount(5);
+  await expect(board.locator(".board-column-head", { hasText: "Rückfrage" })).toHaveCount(0);
+  const inProgress = board.locator('.board-column[data-status="in_progress"]');
+  const c = inProgress.locator(".card", { hasText: `Rückfrage ${s}` });
+  await expect(c).toHaveClass(/asking/);
+  await expect(c.locator(".card-asking")).toHaveText("Rückfrage");
+
+  // Reordering inside "In Arbeit" keeps the question.
+  await card(page, `Rückfrage ${s}`).click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+K");
+  await expect(inProgress.locator(".card").first()).toContainText(`Rückfrage ${s}`);
+  await page.keyboard.press("Shift+J");
+  await expect(inProgress.locator(".card").last()).toContainText(`Rückfrage ${s}`);
+  await expect.poll(async () => (await entityFields(page, "task", asking)).status).toBe("feedback");
+  expect((await entityFields(page, "task", first)).status).toBe("in_progress");
+
+  // Moving on to review leaves the question behind.
+  await page.keyboard.press("Shift+L");
+  await expect(board.locator('.board-column[data-status="review"] .card', { hasText: `Rückfrage ${s}` })).toBeVisible();
+  await expect.poll(async () => (await entityFields(page, "task", asking)).status).toBe("review");
 });
 
 test("Dev-Sicht zeigt Reservierung, Branch und PR", async ({ page }) => {

@@ -1,51 +1,38 @@
-// Rückfrage (status "feedback"): an agent waits on the owner's answer. The card quotes the
-// question, the detail opens with it and a reply that hands the task back in one go.
+// Rückfrage (status "feedback"): an agent waits on the owner's answer. The detail opens with the
+// question, a reply that hands the task back in one go and the way to the agent's chat.
 
 import { createSignal, Show } from "solid-js";
-import { cardExcerpt, pendingQuestion, plainExcerpt } from "../sync/feedback";
+import { pendingQuestion, plainExcerpt, sessionUrlOf } from "../sync/feedback";
 import type { Task } from "../sync/types";
 import { hlcLabel, STATUS_LABELS } from "../labels";
 import { answerFeedback, setStatus, shorten } from "../state/actions";
-import { commentsOf } from "../state/store";
+import { commentsOf, data } from "../state/store";
 import { toast } from "../state/ui";
 import { Icon } from "./Icon";
+import { safeHref } from "./TaskLinks";
 
 /** Who asked, for a heading: the comment's author, or "Notiz" for one of the owner's own. */
 function asker(author: string | null): string {
   return author ?? "Notiz";
 }
 
-/** The question on a board card: who asks and what, a few lines; answered ones read quieter. */
-export function FeedbackQuote(props: { task: Task }) {
-  const question = () => pendingQuestion(commentsOf(props.task.id));
-  return (
-    <span class="ask-quote" classList={{ answered: !!question()?.answered }}>
-      <span class="ask-quote-head">
-        <Icon name="comment" size={12} />
-        <Show when={question()} fallback={<span>Wartet auf dich</span>}>
-          {(q) => (
-            <Show when={!q().answered} fallback={<span>Beantwortet · noch zurückgeben</span>}>
-              <span>
-                <span class="ask-author">{asker(q().comment.author)}</span> fragt
-              </span>
-            </Show>
-          )}
-        </Show>
-      </span>
-      <Show when={question()}>{(q) => <span class="ask-quote-text">{cardExcerpt(q().comment.body)}</span>}</Show>
-    </span>
-  );
+/** The agent's chat (the task's own link or its nearest ancestor's), when it is a safe http(s) link. */
+export function chatHref(task: Task): string | undefined {
+  const url = sessionUrlOf(task, (t) => (t.parent_id ? data.tasks[t.parent_id] : undefined));
+  return url ? safeHref(url) : undefined;
 }
 
 /**
  * Top of the detail while the task waits on the owner: the question, a reply field and the
  * hand-back. "Antworten" writes the comment and in_progress in one push; the full question
- * (Markdown) stays below under Kommentare, one click away.
+ * (Markdown) stays below under Kommentare, one click away. The agent's summary, when it gave one,
+ * heads the panel; its chat is one click away when the task (or an ancestor) links it.
  */
 export function FeedbackPanel(props: { task: Task }) {
   const [draft, setDraft] = createSignal("");
   let input: HTMLTextAreaElement | undefined;
   const question = () => pendingQuestion(commentsOf(props.task.id));
+  const state = () => (question()?.answered ? "Beantwortet, noch nicht zurückgegeben" : "Wartet auf deine Antwort");
   const reply = (handBack: boolean) => {
     const body = draft();
     if (!body.trim()) {
@@ -75,10 +62,12 @@ export function FeedbackPanel(props: { task: Task }) {
           <Icon name="comment" size={16} />
         </span>
         <div class="ask-panel-titles">
-          <h3 id={`ask-${props.task.id}`}>{question()?.answered ? "Beantwortet, noch nicht zurückgegeben" : "Wartet auf deine Antwort"}</h3>
+          <h3 id={`ask-${props.task.id}`}>{props.task.ask_summary ?? state()}</h3>
           <Show when={question()} fallback={<span class="muted">Der Agent hat keine Frage hinterlassen. Plan und Beschreibung sagen, worum es geht.</span>}>
             {(q) => (
               <span class="muted">
+                {/* The summary took the heading: the state moves into this line. */}
+                <Show when={props.task.ask_summary}>{state()} · </Show>
                 <span class="ask-author">{asker(q().comment.author)}</span> · {hlcLabel(q().comment.created_hlc)}
               </span>
             )}
@@ -129,6 +118,13 @@ export function FeedbackPanel(props: { task: Task }) {
             Nur kommentieren
           </button>
           <span class="spacer" />
+          <Show when={chatHref(props.task)}>
+            {(href) => (
+              <a class="btn btn-small" href={href()} target="_blank" rel="noopener noreferrer" title="Chat des Agenten in neuem Tab öffnen">
+                Im Chat antworten ↗
+              </a>
+            )}
+          </Show>
           <button class="btn btn-ghost btn-small" type="button" onClick={handBackOnly} title="Ohne Kommentar zurück auf „In Arbeit“, z. B. wenn du schon im Chat geantwortet hast">
             Ohne Antwort zurückgeben
           </button>

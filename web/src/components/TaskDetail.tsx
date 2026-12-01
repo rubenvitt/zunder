@@ -65,19 +65,10 @@ import { pasteImagesAsMarkdown } from "../state/images";
 import { MarkdownField } from "./MarkdownField";
 import { CheckButton, ProgressBar, SubtaskTree } from "./TaskBits";
 import { RecurrenceEditor, RecurrenceField, SeriesLinks } from "./RecurrenceField";
-import { Dependencies, taskHref, taskUrl } from "./TaskLinks";
+import { Dependencies, safeHref, taskHref, taskUrl } from "./TaskLinks";
 import { JevSuggestion, wantsSuggestion } from "./JevSuggestion";
 import { jevConfigured } from "../state/jev";
 import { PLAIN_INPUT } from "./inputs";
-
-/** Only http(s) and mailto links become clickable; anything else (javascript:, data: …) is shown as text. */
-export function safeHref(url: string): string | undefined {
-  try {
-    return ["http:", "https:", "mailto:"].includes(new URL(url).protocol) ? url : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function focusTaskRow(id: string | null): boolean {
   if (!id) return false;
@@ -278,7 +269,7 @@ function DetailBody(props: { task: Task; onMount: () => void }) {
     }
     return out;
   };
-  const showDev = () => dev() || !!(t().plan || t().branch || t().pr_url || t().claimed_by);
+  const showDev = () => dev() || !!(t().plan || t().branch || t().pr_url || t().session_url || t().claimed_by);
   // The personal reading (weight, for whom, "Heute nicht") belongs outside dev projects.
   const personal = () => !dev();
 
@@ -673,6 +664,18 @@ function DetailBody(props: { task: Task; onMount: () => void }) {
                     </Show>
                   </span>
                   <Show when={t().pr_url}>{(url) => <PrStatusChips url={url()} />}</Show>
+                </Prop>
+                <Prop icon="comment" label="Chat">
+                  <span class="prop-inline">
+                    <TextField class="prop-input" type="url" label="Chat-Link" value={t().session_url} placeholder="https://claude.ai/code/…" onCommit={(v) => set({ session_url: v.trim() || null })} />
+                    <Show when={t().session_url && safeHref(t().session_url!)}>
+                      {(href) => (
+                        <a class="btn btn-ghost btn-icon btn-xs" href={href()} target="_blank" rel="noopener noreferrer" aria-label="Chat öffnen" title="Chat öffnen">
+                          <Icon name="external" size={14} />
+                        </a>
+                      )}
+                    </Show>
+                  </span>
                 </Prop>
                 <Prop icon="user" label="Reserviert">
                   <Show when={t().claimed_by} fallback={<span class="prop-value muted">—</span>}>

@@ -90,6 +90,8 @@ export function taskMenuItems(task: Task, today: string): MenuEntry[] {
   dueItems.push({ kind: "separator" }, { kind: "item", label: "Ohne Fälligkeit", disabled: !task.due, run: () => removeDue(task) });
 
   const statuses = [...boardStatuses(dev), "dropped" as const];
+  // Rückfrage has no column of its own, but stays one click away in the menu.
+  if (dev) statuses.splice(statuses.indexOf("in_progress") + 1, 0, "feedback");
   if (!statuses.includes(task.status)) statuses.splice(statuses.length - 1, 0, task.status);
 
   const items: MenuEntry[] = [

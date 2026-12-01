@@ -1,8 +1,58 @@
 // Rückfrage (status "feedback", dev projects only): an agent waits on the owner's answer. The
-// question is the agent's latest comment; a comment of the owner after it is the answer. Board
-// cards and the detail panel read it from here.
+// question is the agent's latest comment; a comment of the owner after it is the answer. The bar
+// "Wartet auf dich", board cards and the detail panel read it from here.
 
-import type { Comment } from "./types";
+import { compareTasks } from "./derived";
+import { compareHlc, hlcWallMs } from "./hlc";
+import type { Comment, Task } from "./types";
+
+/** Entries the bar "Wartet auf dich" shows before it folds the rest behind "n weitere". */
+export const ASK_BAR_FOLD = 3;
+
+/**
+ * What waits on the owner within a board: live tasks in feedback among `roots` and their
+ * subtasks, the longest waiting first (status change, then rank order), each once.
+ */
+export function askEntries(roots: readonly Task[], descendantsOf: (id: string) => Task[]): Task[] {
+  const seen = new Map<string, Task>();
+  for (const root of roots) {
+    for (const t of [root, ...descendantsOf(root.id)]) {
+      if (!t.deleted && t.status === "feedback") seen.set(t.id, t);
+    }
+  }
+  return [...seen.values()].sort((a, b) => compareHlc(a.status_hlc, b.status_hlc) || compareTasks(a, b));
+}
+
+/** The agent's chat: the task's own link, else the nearest ancestor's, else null. */
+export function sessionUrlOf(task: Task, parentOf: (t: Task) => Task | undefined): string | null {
+  const seen = new Set<string>();
+  for (let t: Task | undefined = task; t && !seen.has(t.id); t = parentOf(t)) {
+    if (t.session_url) return t.session_url;
+    seen.add(t.id);
+  }
+  return null;
+}
+
+/** One line for the bar: the agent's summary, else the question's first line, else "Wartet auf dich". */
+export function askHeadline(task: Task, comments: readonly Comment[]): string {
+  if (task.ask_summary) return task.ask_summary;
+  const question = pendingQuestion(comments);
+  const first = question ? cardExcerpt(question.comment.body).split("\n")[0]!.trim() : "";
+  return first || "Wartet auf dich";
+}
+
+/** How long the task has waited, from its status change: "seit 5 Min.", "seit 2 Std.", "seit 3 Tagen". */
+export function askAge(statusHlc: string, nowMs: number): string {
+  const since = hlcWallMs(statusHlc);
+  if (!Number.isFinite(since)) return "";
+  const minutes = Math.floor(Math.max(0, nowMs - since) / 60_000);
+  if (minutes < 1) return "gerade eben";
+  if (minutes < 60) return `seit ${minutes} Min.`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `seit ${hours} Std.`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "seit 1 Tag" : `seit ${days} Tagen`;
+}
 
 export interface Question {
   /** The agent's latest comment (author set), or the latest comment when no agent wrote one. */
