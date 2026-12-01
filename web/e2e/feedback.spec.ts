@@ -21,13 +21,10 @@ test("Rückfrage: Karte zeigt die Frage, Antworten gibt die Aufgabe zurück", as
   await seeder.push(page);
   await openApp(page, `#/bereiche/project/${project}`);
 
-  // The column carries the card and glows; the card quotes the question without Markdown.
-  const column = page.locator('.board-column[data-status="feedback"]');
-  await expect(column.locator(".board-column-head")).toContainText("Rückfrage");
-  await expect(column).toHaveClass(/waiting/);
+  // The card lies in "In Arbeit" with a marker.
+  const column = page.locator('.board-column[data-status="in_progress"]');
   const c = card(page, `Sortierung ${s}`);
-  await expect(c.locator(".ask-quote")).toContainText("claude-code fragt");
-  await expect(c.locator(".ask-quote-text")).toHaveText("Soll die Liste nach Datum oder nach Rang sortieren?");
+  await expect(column.locator(".card", { hasText: `Sortierung ${s}` }).locator(".card-asking")).toHaveText("Rückfrage");
 
   // A subtask that asks shows on its root card and opens the subtask.
   const below = card(page, `Epic ${s}`).locator(".ask-below");
@@ -92,24 +89,4 @@ test("Elternaufgabe folgt ihren Unteraufgaben", async ({ page }) => {
   await expect.poll(async () => (await entityFields(page, "task", first)).status).toBe("done");
   await expect.poll(async () => (await entityFields(page, "task", epic)).status).toBe("done");
   await expect(column("done").locator(".card", { hasText: `Oberaufgabe ${s}` })).toBeVisible();
-});
-
-test("Leere Rückfrage-Spalte ist schmal und nimmt Karten an", async ({ page }) => {
-  const s = suffix();
-  const seeder = new Seeder();
-  const area = seeder.area(`Arbeit ${s}`);
-  const project = seeder.project(`Schmal ${s}`, area, { kind: "dev", repo: "example/app" });
-  const id = seeder.task(`Frage stellen ${s}`, { location: { kind: "project", id: project } });
-  await seeder.push(page);
-  await openApp(page, `#/bereiche/project/${project}`);
-
-  const column = page.locator('.board-column[data-status="feedback"]');
-  const width = async () => (await column.boundingBox())!.width;
-  expect(await width()).toBeLessThan(200);
-  await card(page, `Frage stellen ${s}`).dragTo(column.locator(".board-cards"));
-  await expect(column.locator(".card", { hasText: `Frage stellen ${s}` })).toBeVisible();
-  await expect.poll(async () => (await entityFields(page, "task", id)).status).toBe("feedback");
-  await expect.poll(width).toBeGreaterThanOrEqual(216);
-  // No question yet: the card says whose turn it is.
-  await expect(card(page, `Frage stellen ${s}`).locator(".ask-quote")).toContainText("Wartet auf dich");
 });

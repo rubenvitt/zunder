@@ -1868,8 +1868,6 @@ h2.tone-violet::before {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(216px, 1fr);
-  /* Set by the board: an empty Rückfrage column is a slim lane (still a drop target). */
-  grid-template-columns: var(--board-cols, none);
   gap: 0.55rem;
   overflow-x: auto;
   padding-bottom: 1rem;
@@ -1909,26 +1907,6 @@ h2.tone-violet::before {
 .board-column[data-status="in_progress"] .board-column-head::before {
   border-color: var(--info);
   background: var(--info);
-}
-.board-column[data-status="feedback"] .board-column-head::before {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-/* Rückfrage: the one column where the ball lies with you. It glows only while it holds cards. */
-.board-column.waiting {
-  background: color-mix(in srgb, var(--accent-softer) 70%, var(--surface-2));
-  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
-}
-.board-column.waiting .board-column-head {
-  color: var(--accent-fg);
-}
-.board-column.waiting .board-column-head::before {
-  animation: ask-pulse 2.4s ease-in-out infinite;
-}
-@keyframes ask-pulse {
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
-  }
 }
 .board-column[data-status="review"] .board-column-head::before {
   border-color: var(--violet);
@@ -5411,6 +5389,18 @@ button.jev-chip:focus-visible {
     inset 3px 0 0 var(--accent),
     0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--border)),
     var(--shadow);
+}
+.card-asking {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--accent-softer);
+  color: var(--accent-fg);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .ask-quote {
   display: flex;

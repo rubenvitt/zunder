@@ -8,8 +8,8 @@ import { boardStatuses, STATUS_LABELS } from "../labels";
 import { placeTask, setStatus, shorten } from "../state/actions";
 import { data, now, taskIndex } from "../state/store";
 import { detailId, registerList, selectedId, setActiveBoard, setDetailId, setSelectedId, toast } from "../state/ui";
+import { columnOf, statusAfterMove } from "./board-columns";
 import { EmptyState } from "./EmptyState";
-import { FeedbackQuote } from "./Feedback";
 import { Icon } from "./Icon";
 import { PrBadge } from "./PrBadge";
 import { prStatus } from "../state/prs";
@@ -38,7 +38,7 @@ export function Board(props: BoardProps) {
   const columns = createMemo(() => {
     const map = new Map<TaskStatus, Task[]>();
     for (const s of statuses()) map.set(s, []);
-    for (const t of props.tasks) map.get(t.status)?.push(t);
+    for (const t of props.tasks) map.get(columnOf(t.status))?.push(t);
     for (const [status, list] of map) {
       // Done reads as a log: most recently closed first, so the fold keeps what just happened.
       if (status === "done") list.sort((a, b) => compareHlc(b.status_hlc, a.status_hlc) || compareTasks(a, b));
@@ -47,13 +47,6 @@ export function Board(props: BoardProps) {
     return map;
   });
   const column = (status: TaskStatus) => columns().get(status) ?? [];
-  // Nothing waits on you: the Rückfrage column shrinks to a slim lane, so six columns fit beside
-  // the sidebar; it widens as soon as a card lies there (not while dragging over it: the board
-  // would shift under the pointer).
-  const boardColumns = () =>
-    statuses()
-      .map((s) => (s === "feedback" && column(s).length === 0 ? "minmax(132px, 0.55fr)" : "minmax(216px, 1fr)"))
-      .join(" ");
   const [doneExpanded, setDoneExpanded] = createSignal(false);
   const [archiveOpen, setArchiveOpen] = createSignal(false);
   /** What the column shows: done folds to the newest few unless expanded. */
@@ -85,7 +78,7 @@ export function Board(props: BoardProps) {
     const clamped = Math.max(0, Math.min(index, target.length));
     const before = target[clamped - 1] ?? null;
     const after = target[clamped] ?? null;
-    placeTask(id, before, after, status);
+    placeTask(id, before, after, statusAfterMove(task.status, status));
   }
 
   onMount(() => {
@@ -128,12 +121,12 @@ export function Board(props: BoardProps) {
   }
 
   return (
-    <div class="board" role="region" aria-label={props.label} style={{ "--board-cols": boardColumns() }}>
+    <div class="board" role="region" aria-label={props.label}>
       <For each={statuses()}>
         {(status) => (
           <section
             class="board-column"
-            classList={{ "drop-active": dropTarget()?.status === status, waiting: status === "feedback" && column(status).length > 0 }}
+            classList={{ "drop-active": dropTarget()?.status === status }}
             data-status={status}
             onDragOver={(e) => {
               if (!dragId()) return;
@@ -154,7 +147,7 @@ export function Board(props: BoardProps) {
               if (id) move(id, status, target?.status === status ? target.index : column(status).length);
             }}
           >
-            <header class="board-column-head" title={status === "feedback" ? "Ein Agent wartet auf deine Antwort" : undefined}>
+            <header class="board-column-head">
               <span>{STATUS_LABELS[status]}</span>
               <span class="count">{column(status).length}</span>
             </header>
@@ -296,12 +289,15 @@ function Card(props: {
         <Show when={props.devDetails && project()} fallback={<span class="spacer" />}>
           <span class="card-project">{project()!.name}</span>
         </Show>
+        <Show when={props.task.status === "feedback"}>
+          <span class="card-asking" title="Ein Agent wartet auf deine Antwort">
+            <Icon name="comment" size={12} />
+            Rückfrage
+          </span>
+        </Show>
         <RefButton task={props.task} idFallback={props.devDetails} />
       </span>
       <span class="task-title">{props.task.title}</span>
-      <Show when={props.task.status === "feedback"}>
-        <FeedbackQuote task={props.task} />
-      </Show>
       <Show when={askingBelow()}>
         {(sub) => (
           <button

@@ -247,9 +247,9 @@ export function sourceLabel(source: string): string {
   return source;
 }
 
-/** Board columns; "feedback" and "review" only on dev boards. Dropped tasks are not shown on boards. */
+/** Board columns; "review" only on dev boards ("feedback" lies in "in_progress", see board-columns.ts). Dropped tasks are not shown on boards. */
 export function boardStatuses(dev: boolean): TaskStatus[] {
-  return dev ? ["open", "in_progress", "feedback", "review", "blocked", "done"] : ["open", "in_progress", "blocked", "done"];
+  return dev ? ["open", "in_progress", "review", "blocked", "done"] : ["open", "in_progress", "blocked", "done"];
 }
 
 export function locationLabel(location: Location): string {
