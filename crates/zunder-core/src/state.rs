@@ -293,6 +293,8 @@ impl Entity {
             plan: self.string(f::PLAN),
             branch: self.string(f::BRANCH),
             pr_url: self.string(f::PR_URL),
+            session_url: self.string(f::SESSION_URL),
+            ask_summary: self.string(f::ASK_SUMMARY),
             timing_ref: self.string(f::TIMING_REF),
             flame_started_at: self
                 .str_value(f::FLAME_STARTED_AT)

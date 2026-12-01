@@ -73,6 +73,8 @@ pub mod fields {
         pub const PLAN: &str = "plan";
         pub const BRANCH: &str = "branch";
         pub const PR_URL: &str = "pr_url";
+        pub const SESSION_URL: &str = "session_url";
+        pub const ASK_SUMMARY: &str = "ask_summary";
         pub const TIMING_REF: &str = "timing_ref";
         pub const FLAME_STARTED_AT: &str = "flame_started_at";
         pub const FLAME_ENDED_AT: &str = "flame_ended_at";
@@ -136,6 +138,8 @@ pub mod fields {
             PLAN,
             BRANCH,
             PR_URL,
+            SESSION_URL,
+            ASK_SUMMARY,
             TIMING_REF,
             FLAME_STARTED_AT,
             FLAME_ENDED_AT,
@@ -236,6 +240,8 @@ pub mod fields {
 
 /// Maximum length (in characters) of task titles and area/project names.
 pub const MAX_TITLE_CHARS: usize = 500;
+/// Maximum length of a task's `ask_summary` (one line).
+pub const MAX_ASK_SUMMARY_CHARS: usize = 120;
 
 /// Maximum number of entries in a task's `blocked_by`.
 pub const MAX_BLOCKED_BY: usize = 100;
@@ -960,6 +966,8 @@ pub struct Task {
     pub plan: Option<String>,
     pub branch: Option<String>,
     pub pr_url: Option<String>,
+    pub session_url: Option<String>,
+    pub ask_summary: Option<String>,
     pub timing_ref: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub flame_started_at: Option<OffsetDateTime>,
@@ -1077,6 +1085,9 @@ enum Shape {
     Text,
     /// Non-empty (after trimming) text without length limit.
     Body,
+    /// Single line, non-empty after trimming, at most
+    /// [`MAX_ASK_SUMMARY_CHARS`] chars.
+    Summary,
     Bool,
     /// Whole number from 0 to [`MAX_DEFERRALS`].
     Count,
@@ -1149,7 +1160,8 @@ fn shape_of(kind: EntityKind, field: &str) -> Option<Shape> {
             t::LINKS => Shape::Links,
             t::PHOENIX => Shape::Phoenix,
             t::RECURRENCE => Shape::Recurrence,
-            t::PR_URL => Shape::HttpUrl,
+            t::PR_URL | t::SESSION_URL => Shape::HttpUrl,
+            t::ASK_SUMMARY => Shape::Summary,
             t::REF => Shape::TaskRef,
             t::WAITING_ON => Shape::Title,
             t::PLANNED_ON => Shape::Date,
@@ -1227,6 +1239,24 @@ fn check_shape(shape: Shape, field: &str, value: &Value) -> Result<(), ValueErro
             if s.chars().count() > MAX_TITLE_CHARS {
                 return Err(ValueError::invalid(format!(
                     "„{field}“ darf höchstens {MAX_TITLE_CHARS} Zeichen lang sein."
+                )));
+            }
+        }
+        Shape::Summary => {
+            let s = text()?;
+            if s.trim().is_empty() {
+                return Err(ValueError::invalid(format!(
+                    "„{field}“ darf nicht leer sein."
+                )));
+            }
+            if s.contains(['\n', '\r']) {
+                return Err(ValueError::invalid(format!(
+                    "„{field}“ muss eine Zeile sein."
+                )));
+            }
+            if s.chars().count() > MAX_ASK_SUMMARY_CHARS {
+                return Err(ValueError::invalid(format!(
+                    "„{field}“ darf höchstens {MAX_ASK_SUMMARY_CHARS} Zeichen lang sein."
                 )));
             }
         }
@@ -2075,6 +2105,41 @@ mod tests {
             json!("github.com/owner/repo/pull/1"),
         );
         bad(EntityKind::Task, "pr_url", json!("ftp://example.org/x"));
+    }
+
+    #[test]
+    fn session_url_and_ask_summary() {
+        ok(
+            EntityKind::Task,
+            "session_url",
+            json!("https://claude.ai/code/session_01abc"),
+        );
+        bad(
+            EntityKind::Task,
+            "session_url",
+            json!("claude.ai/code/session_01abc"),
+        );
+        ok(
+            EntityKind::Task,
+            "ask_summary",
+            json!("Postgres oder SQLite für den Cache?"),
+        );
+        ok(
+            EntityKind::Task,
+            "ask_summary",
+            json!("a".repeat(MAX_ASK_SUMMARY_CHARS)),
+        );
+        bad(
+            EntityKind::Task,
+            "ask_summary",
+            json!("a".repeat(MAX_ASK_SUMMARY_CHARS + 1)),
+        );
+        bad(EntityKind::Task, "ask_summary", json!("   "));
+        bad(
+            EntityKind::Task,
+            "ask_summary",
+            json!("Zeile eins\nZeile zwei"),
+        );
     }
 
     #[test]

@@ -102,6 +102,8 @@ pub struct NewTask {
     pub plan: Option<String>,
     pub branch: Option<String>,
     pub pr_url: Option<String>,
+    pub session_url: Option<String>,
+    pub ask_summary: Option<String>,
     pub clickup_id: Option<String>,
     pub rank: Option<String>,
 }
@@ -249,6 +251,8 @@ impl<'c> OpBatch<'c> {
             (f::PLAN, new.plan),
             (f::BRANCH, new.branch),
             (f::PR_URL, new.pr_url),
+            (f::SESSION_URL, new.session_url),
+            (f::ASK_SUMMARY, new.ask_summary),
             (f::CLICKUP_ID, new.clickup_id),
             (f::RANK, new.rank),
         ];
