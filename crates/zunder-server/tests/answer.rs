@@ -104,9 +104,9 @@ async fn feedback_returns_answer_wait() {
     assert!(command.contains(&token), "{command}");
     assert!(command.contains("wait=300"), "{command}");
 
-    // Staying in feedback is no new question: no new token.
+    // Other changes while waiting carry no token.
     let r = t
-        .update(json!({"task_id": task, "status": "feedback"}))
+        .update(json!({"task_id": task, "ask_summary": "Welche Datenbank genau?"}))
         .await;
     assert!(r.get("answer_wait").is_none(), "{r}");
     assert_eq!(t.answer(&token, 1).await.status, StatusCode::NO_CONTENT);
@@ -310,4 +310,58 @@ async fn answer_wait_ends_on_shutdown() {
         .expect("the wait ends on shutdown")
         .unwrap();
     assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn lost_token_is_recovered_with_feedback_again() {
+    let t = setup().await;
+    let task = t.task("Entwurf").await;
+    let old = token_of(&t.ask(&task).await);
+
+    // The agent lost its token: setting feedback again (no new summary
+    // needed) hands out a fresh one and retires the old.
+    let r = t
+        .update(json!({"task_id": task, "status": "feedback"}))
+        .await;
+    let fresh = token_of(&r["answer_wait"]);
+    assert!(fresh.starts_with("za_"), "{r}");
+    assert_ne!(fresh, old);
+    assert_eq!(r["task"]["ask_summary"], "Welche Datenbank?");
+    assert_eq!(t.answer(&fresh, 1).await.status, StatusCode::NO_CONTENT);
+    let r = t.answer(&old, 1).await;
+    assert_eq!(r.status, StatusCode::GONE, "{}", r.text());
+    // The 410 tells the agent how to recover.
+    let message = r.json()["error"]["message"].as_str().unwrap().to_owned();
+    assert_eq!(
+        message,
+        "Warte-Token abgelaufen oder Antwort schon ausgeliefert – Antwort mit get_task lesen; \
+         einen neuen Token gibt update_task mit status: feedback."
+    );
+}
+
+#[tokio::test]
+async fn create_task_retry_returns_answer_wait() {
+    let t = setup().await;
+    let args = json!({"title": "Frage", "status": "feedback", "ask_summary": "Welche Variante?",
+                      "client_ref": "frage-1", "location": {"kind": "project", "id": t.dev}});
+    let first = mcp_ok(&t.s, &t.api, "create_task", args.clone()).await;
+    let first_token = token_of(&first["answer_wait"]);
+
+    // The answer of the first call got lost; the retry finds the task and
+    // hands out a fresh token.
+    let retry = mcp_ok(&t.s, &t.api, "create_task", args.clone()).await;
+    assert_eq!(retry["existing"], true, "{retry}");
+    assert_eq!(retry["task"]["id"], first["task"]["id"]);
+    let fresh = token_of(&retry["answer_wait"]);
+    assert_ne!(fresh, first_token);
+    assert_eq!(t.answer(&fresh, 1).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(t.answer(&first_token, 1).await.status, StatusCode::GONE);
+
+    // Once the task left feedback, a retry carries no token.
+    let id = first["task"]["id"].as_str().unwrap();
+    t.update(json!({"task_id": id, "status": "in_progress"}))
+        .await;
+    let retry = mcp_ok(&t.s, &t.api, "create_task", args).await;
+    assert_eq!(retry["existing"], true, "{retry}");
+    assert!(retry.get("answer_wait").is_none(), "{retry}");
 }

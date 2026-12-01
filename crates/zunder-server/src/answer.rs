@@ -8,7 +8,8 @@
 //! turn never accepts an API token or a session. Every use slides its expiry
 //! to [`ANSWER_IDLE_MS`] from now, never beyond [`ANSWER_MAX_MS`] after it was
 //! issued. It is revoked once the answer was delivered, the task is gone or a
-//! new question of the same task gets a new token.
+//! new token was issued for the same task (a new question, or `status:
+//! feedback` again by an agent that lost its token).
 
 use serde::Serialize;
 use uuid::Uuid;
@@ -30,7 +31,7 @@ pub const ANSWER_MAX_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// connection.
 pub const MAX_WAIT_SECS: u64 = 300;
 
-/// What `update_task`/`create_task` hand the agent when a task enters
+/// What `update_task`/`create_task` hand the agent when they set a task to
 /// `feedback` (`answer_wait`).
 #[derive(Debug, Clone, Serialize)]
 pub struct AnswerWait {
@@ -85,20 +86,26 @@ pub fn expiry_after_use(now: i64, created_at: i64, expires_at: i64) -> Option<i6
     (now < expires_at && now < cap).then(|| now.saturating_add(ANSWER_IDLE_MS).min(cap))
 }
 
-/// The shell loop: repeats on `204`, prints the body and ends on `200` and
-/// `410`, retries after a pause on anything else (server restarting,
-/// network). The token travels in the header, never in the URL.
+/// The shell loop: repeats at once on `204`, prints the body and ends on
+/// `200`, retries after a pause only on a network failure (`000`), `408`,
+/// `429` and `5xx` (server restarting). Every other code (`410`, `401`,
+/// `404`, …) ends the loop with the code and the body, so the agent wakes up
+/// and reads it instead of waiting forever. The token travels in the header,
+/// never in the URL.
 fn wait_command(url: &str, token: &str) -> String {
     let url = url.replace('\'', r"'\''");
     format!(
         "f=$(mktemp); while :; do code=$(curl -sS -o \"$f\" -w '%{{http_code}}' \
          -H 'Authorization: Bearer {token}' '{url}?wait={MAX_WAIT_SECS}'); \
-         case \"$code\" in 200|410) cat \"$f\"; echo; rm -f \"$f\"; exit 0;; 204) ;; \
-         *) sleep 15;; esac; done"
+         case \"$code\" in 200) cat \"$f\"; echo; rm -f \"$f\"; exit 0;; 204) ;; \
+         000|408|429|5??) sleep 15;; *) echo \"HTTP $code\"; cat \"$f\"; echo; rm -f \"$f\"; \
+         exit 0;; esac; done"
     )
 }
 
-const TOKEN_GONE: &str = "Der Warte-Token ist abgelaufen oder verbraucht.";
+/// The `410` of a used-up or expired token, with the way back.
+const TOKEN_GONE: &str = "Warte-Token abgelaufen oder Antwort schon ausgeliefert – Antwort mit \
+                          get_task lesen; einen neuen Token gibt update_task mit status: feedback.";
 
 impl App {
     /// Issues a waiting token for the question of a task; earlier active
@@ -145,23 +152,30 @@ impl App {
         }
         let hash = auth::sha256_hex(raw);
         let now = now_ms();
-        self.with_writer(move |conn| {
-            let Some(row) = db::find_answer_token_by_hash(conn, &hash)? else {
-                return Ok(None);
-            };
-            let expires_at = row
-                .revoked_at
-                .is_none()
-                .then(|| expiry_after_use(now, row.created_at, row.expires_at))
-                .flatten()
-                .ok_or_else(|| AppError::Gone(TOKEN_GONE.into()))?;
-            db::use_answer_token(conn, row.id, expires_at, now)?;
-            Ok(Some(AnswerGrant {
-                id: row.id,
-                task_id: row.task_id,
-            }))
-        })
-        .await
+        // Unknown, revoked and expired tokens never take the writer.
+        let found = self
+            .with_reader(move |conn| Ok(db::find_answer_token_by_hash(conn, &hash)?))
+            .await?;
+        let Some(row) = found else {
+            return Ok(None);
+        };
+        let expires_at = row
+            .revoked_at
+            .is_none()
+            .then(|| expiry_after_use(now, row.created_at, row.expires_at))
+            .flatten()
+            .ok_or_else(|| AppError::Gone(TOKEN_GONE.into()))?;
+        let id = row.id;
+        let used = self
+            .with_writer(move |conn| Ok(db::use_answer_token(conn, id, expires_at, now)?))
+            .await?;
+        if !used {
+            return Err(AppError::Gone(TOKEN_GONE.into()));
+        }
+        Ok(Some(AnswerGrant {
+            id: row.id,
+            task_id: row.task_id,
+        }))
     }
 
     /// Revokes a waiting token (answer delivered or task gone).
@@ -219,8 +233,20 @@ mod tests {
             command,
             "f=$(mktemp); while :; do code=$(curl -sS -o \"$f\" -w '%{http_code}' -H \
              'Authorization: Bearer za_abc' 'https://zunder.example.org/ask/v1/answer?wait=300'); \
-             case \"$code\" in 200|410) cat \"$f\"; echo; rm -f \"$f\"; exit 0;; 204) ;; *) sleep \
-             15;; esac; done"
+             case \"$code\" in 200) cat \"$f\"; echo; rm -f \"$f\"; exit 0;; 204) ;; \
+             000|408|429|5??) sleep 15;; *) echo \"HTTP $code\"; cat \"$f\"; echo; rm -f \"$f\"; \
+             exit 0;; esac; done"
+        );
+        // The answer ends the loop, a timeout asks again at once.
+        assert!(command.contains("200) cat \"$f\"; echo; rm -f \"$f\"; exit 0;;"));
+        assert!(command.contains("204) ;;"));
+        // Only network failures, timeouts, rate limits and server errors are
+        // retried after a pause.
+        assert!(command.contains("000|408|429|5??) sleep 15;;"));
+        // Everything else (410, 401, 404, other 4xx) wakes the agent with
+        // the code and the body instead of looping forever.
+        assert!(
+            command.contains("*) echo \"HTTP $code\"; cat \"$f\"; echo; rm -f \"$f\"; exit 0;;")
         );
         // A quote in the URL cannot break out of the shell word.
         assert!(wait_command("https://x/a'b", "za_t").contains(r"'https://x/a'\''b?wait=300'"));

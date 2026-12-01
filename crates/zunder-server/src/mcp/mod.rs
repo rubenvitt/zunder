@@ -83,7 +83,9 @@ an, den Link zu seinem Chat; \
 die Oberfläche zeigt den letzten Kommentar als Frage. Antwortet der Mensch dort, kommt die Aufgabe \
 wieder auf in_progress. Nach update_task auf feedback answer_wait.command im Hintergrund starten \
 (Claude Code: Bash mit run_in_background) und den Zug beenden; endet der Befehl, steht die Antwort \
-in seiner Ausgabe. Nach 2 Std. Abbruch einfach neu starten. \
+in seiner Ausgabe. Nach 2 Std. Abbruch einfach neu starten. Meldet er HTTP 410 (Token abgelaufen \
+oder Antwort schon ausgeliefert), die Antwort mit get_task lesen; einen neuen Token gibt update_task \
+mit status: feedback. \
 blocked bleibt für Warten auf andere Aufgaben, Dienste oder Dritte; review \
 heißt: PR wartet auf Review. Phönix: phoenix markiert Feuer-Schritte und Flammen einer ISO-Woche; \
 start_flame/stop_flame messen Deep-Work-Blöcke (mit Timing, falls angebunden). \

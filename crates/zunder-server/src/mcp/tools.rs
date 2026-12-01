@@ -886,7 +886,6 @@ async fn create_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
         .unwrap_or_else(|| Location::Inbox.to_value());
     let parent = args.task_link("parent_id")?.flatten();
     let mut fields = present(args, TASK_FIELDS, false);
-    refuse_feedback_without_summary(None, &fields)?;
     let asks = enters_feedback(None, &fields);
     if let Some(ack) = undated_ack_value(args)?.filter(|v| !v.is_null()) {
         fields.push((ft::UNDATED_ACK, ack));
@@ -910,6 +909,11 @@ async fn create_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
                 if let Some(id) = db::task_client_ref(locked.conn(), owner, key)? {
                     return Ok(((id, true), Vec::new()));
                 }
+            }
+            // Outside a dev project the core refuses `feedback` (`dev_only`);
+            // only a question it would take needs a summary.
+            if asks && locked.read(|s| feedback_target_is_dev(s, &location, parent.as_ref())) {
+                require_ask_summary(&fields)?;
             }
             let id = zunder_core::ids::new_id();
             let record = |conn: &Connection| match &client_ref {
@@ -945,10 +949,34 @@ async fn create_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
         result["existing"] = Value::Bool(existing);
         result["deleted"] = Value::Bool(deleted);
     }
-    if asks && !existing {
+    // A retry whose first answer got lost gets a fresh token as long as the
+    // task still waits for the owner.
+    let waits = if existing {
+        app.read(|s| {
+            s.task(id)
+                .is_some_and(|t| !t.deleted && t.status == TaskStatus::Feedback)
+        })
+    } else {
+        asks
+    };
+    if waits {
         result["answer_wait"] = to_json(&app.issue_answer_token(user_id, id).await?)?;
     }
     Ok(result)
+}
+
+/// Whether a new task would land in a live dev project: the location of its
+/// parent's root for a subtask, its own location otherwise. `false` when the
+/// location or parent does not resolve (the core refuses those).
+fn feedback_target_is_dev(state: &State, location: &Value, parent: Option<&TaskRef>) -> bool {
+    let target = match parent {
+        Some(parent) => parent
+            .resolve(state, false)
+            .ok()
+            .and_then(|id| state.effective_location(id)),
+        None => serde_json::from_value::<Location>(location.clone()).ok(),
+    };
+    target.is_some_and(|l| state.is_dev_location(l))
 }
 
 /// `client_ref` of create_task: 1–128 characters from `A–Z`, `a–z`, `0–9`
@@ -1064,7 +1092,9 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
                         refuse_close_with_open_subtasks(state, &task, &fields)?;
                     }
                     refuse_feedback_without_summary(Some(&task), &fields)?;
-                    let asks = enters_feedback(Some(&task), &fields);
+                    // Also when it already waits: the agent lost its token
+                    // and gets a fresh one.
+                    let asks = status_given(&fields) == Some(TaskStatus::Feedback);
                     refuse_invalid_recurrence(&fields, Some(&task), task.parent_id.is_some())?;
                     // Instances that existed before, to tell the one this
                     // call makes the server create (contract 3.1).
@@ -1102,7 +1132,8 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
         .await?;
     let mut result = task_result(app, id, &warnings)?;
     result["next_task"] = to_json(&next_task)?;
-    // A new question: the agent gets what it needs to wait for the answer.
+    // A question (new or asked again): the agent gets what it needs to wait
+    // for the answer.
     if asks {
         result["answer_wait"] = to_json(&app.issue_answer_token(user_id, id).await?)?;
     }
@@ -1287,6 +1318,11 @@ fn refuse_feedback_without_summary(
     if !enters_feedback(task, fields) {
         return Ok(());
     }
+    require_ask_summary(fields)
+}
+
+/// The `ask_summary_missing` refusal unless the call sets a summary.
+fn require_ask_summary(fields: &[(&'static str, Value)]) -> AppResult<()> {
     let given = fields
         .iter()
         .any(|(k, v)| *k == ft::ASK_SUMMARY && !v.is_null());

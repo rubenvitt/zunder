@@ -1585,18 +1585,20 @@ pub fn find_answer_token_by_hash(
         .optional()?)
 }
 
-/// Records a use: the new `expires_at` and `last_used_at`.
+/// Records a use: the new `expires_at` and `last_used_at`; `false` when the
+/// token was revoked in the meantime.
 pub fn use_answer_token(
     conn: &Connection,
     id: Uuid,
     expires_at: i64,
     now: i64,
-) -> anyhow::Result<()> {
-    conn.execute(
-        "UPDATE answer_tokens SET expires_at = ?2, last_used_at = ?3 WHERE id = ?1",
+) -> anyhow::Result<bool> {
+    let changed = conn.execute(
+        "UPDATE answer_tokens SET expires_at = ?2, last_used_at = ?3 \
+         WHERE id = ?1 AND revoked_at IS NULL",
         params![id.to_string(), expires_at, now],
     )?;
-    Ok(())
+    Ok(changed == 1)
 }
 
 pub fn revoke_answer_token(conn: &Connection, id: Uuid, now: i64) -> anyhow::Result<()> {
