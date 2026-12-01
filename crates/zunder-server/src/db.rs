@@ -1609,6 +1609,28 @@ pub fn revoke_answer_token(conn: &Connection, id: Uuid, now: i64) -> anyhow::Res
     Ok(())
 }
 
+/// Whether the waiting token is still usable at `now`: not revoked and not
+/// expired.
+pub fn answer_token_active(conn: &Connection, id: Uuid, now: i64) -> anyhow::Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM answer_tokens WHERE id = ?1 AND revoked_at IS NULL AND expires_at > ?2",
+            params![id.to_string(), now],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Removes waiting tokens that expired or were revoked at or before
+/// `before` (the caller leaves a grace period); returns how many.
+pub fn purge_answer_tokens(conn: &Connection, before: i64) -> anyhow::Result<usize> {
+    Ok(conn.execute(
+        "DELETE FROM answer_tokens WHERE expires_at <= ?1 OR revoked_at <= ?1",
+        [before],
+    )?)
+}
+
 /// Revokes every active waiting token of a task.
 pub fn revoke_answer_tokens_of_task(
     conn: &Connection,
@@ -1902,6 +1924,43 @@ mod tests {
         let a = ensure_owner(&conn, 1).unwrap();
         let b = ensure_owner(&conn, 2).unwrap();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn old_answer_tokens_are_purged() {
+        let (_dir, conn) = temp_db();
+        let owner = ensure_owner(&conn, 0).unwrap();
+        let task_id = Id::new();
+        let token = |n: u128, expires_at: i64| AnswerTokenRow {
+            id: Uuid::from_u128(n),
+            user_id: owner.id,
+            task_id,
+            created_at: 0,
+            expires_at,
+            revoked_at: None,
+        };
+        let grace = 1_000;
+        let now = 10_000;
+        // Expired long enough ago, within the grace period, still valid.
+        insert_answer_token(&conn, &token(1, now - grace), "h1").unwrap();
+        insert_answer_token(&conn, &token(2, now - grace + 1), "h2").unwrap();
+        insert_answer_token(&conn, &token(3, now + 5_000), "h3").unwrap();
+        // Revoked long enough ago, within the grace period (both still
+        // within their expiry).
+        insert_answer_token(&conn, &token(4, now + 5_000), "h4").unwrap();
+        revoke_answer_token(&conn, Uuid::from_u128(4), now - grace).unwrap();
+        insert_answer_token(&conn, &token(5, now + 5_000), "h5").unwrap();
+        revoke_answer_token(&conn, Uuid::from_u128(5), now - grace + 1).unwrap();
+
+        assert_eq!(purge_answer_tokens(&conn, now - grace).unwrap(), 2);
+        let left = |hash: &str| find_answer_token_by_hash(&conn, hash).unwrap().is_some();
+        assert!(!left("h1"));
+        assert!(left("h2"));
+        assert!(left("h3"));
+        assert!(!left("h4"));
+        assert!(left("h5"));
+        // Running it again removes nothing more.
+        assert_eq!(purge_answer_tokens(&conn, now - grace).unwrap(), 0);
     }
 
     #[test]

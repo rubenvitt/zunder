@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
 use anyhow::Context;
 use rusqlite::Connection;
 use serde::Serialize;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, Notify};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use zunder_core::blocking::BlockingBefore;
@@ -242,6 +242,10 @@ struct Inner {
     reader: Mutex<Connection>,
     materialized: RwLock<Materialized>,
     events: broadcast::Sender<i64>,
+    /// Woken when waiting tokens were revoked outside a change of the state
+    /// (a new token for the same task), so a waiting `/ask` request with an
+    /// old one ends instead of hanging on.
+    answer_tokens_revoked: Notify,
     shutdown: CancellationToken,
     bootstrap_hash: Option<String>,
     /// Client for outgoing requests (Timing bridge).
@@ -419,6 +423,7 @@ impl App {
                     cursor: loaded.cursor,
                 }),
                 events,
+                answer_tokens_revoked: Notify::new(),
                 shutdown: CancellationToken::new(),
                 bootstrap_hash,
                 timing: RwLock::new(timing),
@@ -824,6 +829,18 @@ impl App {
     /// Notifications with the new cursor after every change.
     pub fn subscribe(&self) -> broadcast::Receiver<i64> {
         self.inner.events.subscribe()
+    }
+
+    /// Completes once waiting tokens were revoked by a new token for the same
+    /// task. Only futures created before [`Self::notify_answer_tokens_revoked`]
+    /// are woken, so create it before looking at the token.
+    pub(crate) fn answer_tokens_revoked(&self) -> tokio::sync::futures::Notified<'_> {
+        self.inner.answer_tokens_revoked.notified()
+    }
+
+    /// Wakes every [`Self::answer_tokens_revoked`] future.
+    pub(crate) fn notify_answer_tokens_revoked(&self) {
+        self.inner.answer_tokens_revoked.notify_waiters();
     }
 
     /// Operations with `seq > since`, at most `limit` (clamped to
@@ -1537,11 +1554,12 @@ impl App {
 
     /// Writes a backup (`VACUUM INTO`) to `<data>/backups/zunder-<local
     /// timestamp>.db` and keeps the newest [`BACKUPS_TO_KEEP`]. Also removes
-    /// expired sessions and stale OAuth rows, whether or not the backup
-    /// succeeds.
+    /// expired sessions, stale OAuth rows and waiting tokens that expired or
+    /// were revoked more than [`crate::answer::ANSWER_PURGE_GRACE_MS`] ago,
+    /// whether or not the backup succeeds.
     pub async fn backup_now(&self) -> AppResult<PathBuf> {
         self.blocking(|inner| {
-            let purged = (|| -> AppResult<(usize, usize)> {
+            let purged = (|| -> AppResult<(usize, usize, usize)> {
                 let writer = lock(&inner.writer);
                 let now = now_ms();
                 Ok((
@@ -1552,13 +1570,18 @@ impl App {
                         now - crate::oauth::STALE_CLIENT_MS,
                         now - crate::oauth::UNUSED_CLIENT_MS,
                     )?,
+                    db::purge_answer_tokens(
+                        &writer.conn,
+                        now - crate::answer::ANSWER_PURGE_GRACE_MS,
+                    )?,
                 ))
             })();
             match &purged {
-                Ok((sessions, clients)) => tracing::info!(
+                Ok((sessions, clients, answer_tokens)) => tracing::info!(
                     purged_sessions = sessions,
                     purged_oauth_clients = clients,
-                    "expired sessions and OAuth rows removed"
+                    purged_answer_tokens = answer_tokens,
+                    "expired sessions, OAuth rows and waiting tokens removed"
                 ),
                 Err(e) => tracing::error!(error = %e, "removing expired sessions failed"),
             }
