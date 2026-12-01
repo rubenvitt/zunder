@@ -75,7 +75,10 @@ Verschieben bleibt. IDs von Bereichen und Projekten liefert list_structure (die 
 Dev-Modus: claim_task reserviert eine Aufgabe mit Ablaufzeit, plan, branch und pr_url halten \
 Ergebnisse fest; Zwischenstände gehören als Kommentar an die Aufgabe (add_comment), nicht in die \
 Beschreibung. Wartet ein Agent auf eine Antwort des Menschen (Frage, Entscheidung, Freigabe eines \
-Entwurfs), setzt er feedback (Oberfläche: „Rückfrage“) und stellt die Frage vorher als Kommentar; \
+Entwurfs), setzt er feedback (Oberfläche: „Rückfrage“) und stellt die Frage vorher als Kommentar; der \
+Wechsel nach feedback braucht ask_summary (Kurzfassung, eine Zeile, höchstens 120 Zeichen), \
+sonst lehnt der Server mit ask_summary_missing ab; bei claim_task gibt der Agent session_url \
+an, den Link zu seinem Chat; \
 die Oberfläche zeigt den letzten Kommentar als Frage. Antwortet der Mensch dort, kommt die Aufgabe \
 wieder auf in_progress. blocked bleibt für Warten auf andere Aufgaben, Dienste oder Dritte; review \
 heißt: PR wartet auf Review. Phönix: phoenix markiert Feuer-Schritte und Flammen einer ISO-Woche; \

@@ -54,6 +54,7 @@ export interface ValidationIssue {
 }
 
 export const TITLE_MAX = 500;
+export const ASK_SUMMARY_MAX = 120;
 /** Most entries in a task's `blocked_by` (core: model::MAX_BLOCKED_BY). */
 export const MAX_BLOCKED_BY = 100;
 /** Most entries in a task's `flame_log` (core: model::MAX_FLAME_LOG). */
@@ -153,6 +154,7 @@ type Shape =
   | "title"
   | "text"
   | "body"
+  | "summary"
   | "bool"
   | "count"
   | "positive_count"
@@ -204,6 +206,8 @@ const SHAPES: Record<EntityKind, Record<string, Shape>> = {
     plan: "text",
     branch: "text",
     pr_url: "http_url",
+    session_url: "http_url",
+    ask_summary: "summary",
     timing_ref: "text",
     flame_started_at: "timestamp",
     flame_ended_at: "timestamp",
@@ -259,6 +263,8 @@ const FIELD_LABELS: Record<string, string> = {
   day_rank: "Reihenfolge am Tag",
   flame_log: `Flammen-Historie (Liste von Beginn und Ende, höchstens ${MAX_FLAME_LOG} Einträge)`,
   pr_url: "PR-Link (http(s)-URL)",
+  session_url: "Chat-Link (http(s)-URL)",
+  ask_summary: `Kurzfassung der Rückfrage (eine Zeile, höchstens ${ASK_SUMMARY_MAX} Zeichen)`,
   repo: "Repository (owner/name)",
   key: "Schlüssel (Großbuchstaben und Ziffern, z. B. ZUN)",
   location: "Stelle",
@@ -281,6 +287,7 @@ function shapeOk(shape: Shape, v: JsonValue): boolean {
     case "title":
     case "text":
     case "body":
+    case "summary":
       return typeof v === "string";
     case "bool":
       return typeof v === "boolean";
@@ -383,6 +390,19 @@ export function checkField(entity: EntityKind, field: string, value: JsonValue):
     if (shape === "body") return null;
     if ([...value].length > TITLE_MAX) {
       return { code: "invalid_value", message: `${label(field)} darf höchstens ${TITLE_MAX} Zeichen lang sein.` };
+    }
+    return null;
+  }
+  if (shape === "summary") {
+    if (typeof value !== "string") return { code: "invalid_value", message: `${label(field)} muss ein Text sein.` };
+    if (/^\p{White_Space}*$/u.test(value)) {
+      return { code: "invalid_value", message: `${label(field)} darf nicht leer sein.` };
+    }
+    if (/[\n\r]/.test(value)) {
+      return { code: "invalid_value", message: `${label(field)} muss eine Zeile sein.` };
+    }
+    if ([...value].length > ASK_SUMMARY_MAX) {
+      return { code: "invalid_value", message: `${label(field)} darf höchstens ${ASK_SUMMARY_MAX} Zeichen lang sein.` };
     }
     return null;
   }

@@ -49,6 +49,13 @@ describe("field checks", () => {
     expect(checkField("task", "links", [{ url: "kein link" }])?.code).toBe("invalid_value");
     expect(checkField("task", "links", [{ url: "https://example.org", extra: 1 }])?.code).toBe("invalid_value");
     expect(checkField("task", "pr_url", "ftp://example.org/x")?.code).toBe("invalid_value");
+    expect(checkField("task", "session_url", "https://claude.ai/code/session_01abc")).toBeNull();
+    expect(checkField("task", "session_url", "claude.ai/code/session_01abc")?.code).toBe("invalid_value");
+    expect(checkField("task", "ask_summary", "Postgres oder SQLite für den Cache?")).toBeNull();
+    expect(checkField("task", "ask_summary", "a".repeat(120))).toBeNull();
+    expect(checkField("task", "ask_summary", "a".repeat(121))?.code).toBe("invalid_value");
+    expect(checkField("task", "ask_summary", "   ")?.code).toBe("invalid_value");
+    expect(checkField("task", "ask_summary", "Zeile eins\nZeile zwei")?.code).toBe("invalid_value");
     expect(checkField("task", "vault_links", ["a.md", ""])?.code).toBe("invalid_value");
     expect(checkField("task", "location", { kind: "inbox", extra: true })?.code).toBe("invalid_value");
     expect(checkField("task", "location", { kind: "area", id: "A1" })?.code).toBe("invalid_value");

@@ -1,6 +1,6 @@
 {
   "name": "validierung-werte",
-  "description": "Ungültige Stelle (unbekannter Schlüssel), Links mit relativer URL und Phönix ohne gültige Woche.",
+  "description": "Ungültige Stelle (unbekannter Schlüssel), Links mit relativer URL und Phönix ohne gültige Woche. Dazu session_url ohne Schema und ask_summary zu lang, leer oder mehrzeilig.",
   "kind": "validate",
   "now_ms": 1760000101000,
   "state": [
@@ -259,11 +259,71 @@
         "fire": "2026-W60"
       },
       "hlc": "1760000100002:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000e0000000009",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000001",
+      "field": "session_url",
+      "value": "https://claude.ai/code/session_01abc",
+      "hlc": "1760000100003:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000e0000000010",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000001",
+      "field": "ask_summary",
+      "value": "Postgres oder SQLite für den Cache?",
+      "hlc": "1760000100004:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000e0000000011",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000001",
+      "field": "ask_summary",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "hlc": "1760000100005:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000e0000000012",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000004",
+      "field": "session_url",
+      "value": "claude.ai/code/session_01abc",
+      "hlc": "1760000100006:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000e0000000013",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000005",
+      "field": "ask_summary",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "hlc": "1760000100007:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000e0000000014",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000006",
+      "field": "ask_summary",
+      "value": "   ",
+      "hlc": "1760000100008:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000e0000000015",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000007",
+      "field": "ask_summary",
+      "value": "Zeile eins\nZeile zwei",
+      "hlc": "1760000100009:00000:web-test"
     }
   ],
   "expected_rejected": {
     "v000700080000c0000000002": "invalid_value",
     "v000700080000c0000000003": "invalid_value",
-    "v000700080000c0000000008": "invalid_value"
+    "v000700080000c0000000008": "invalid_value",
+    "v000700080000c0000000004": "invalid_value",
+    "v000700080000c0000000005": "invalid_value",
+    "v000700080000c0000000006": "invalid_value",
+    "v000700080000c0000000007": "invalid_value"
   }
 }
