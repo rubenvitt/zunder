@@ -61,6 +61,45 @@ der Weg dorthin ein Klick sein.
   `status: feedback` und `ask_summary`; `session_url` bei `claim_task` setzen, wenn der Agent eine
   teilbare Chat-URL hat. Snapshot `mcp_tools.json` nachziehen.
 
+### Warten auf die Antwort (ohne Tokens, ohne festen Zugang)
+
+Der Agent soll mitbekommen, dass die Antwort in Zunder kam, ohne dafür zu denken. Claude Code
+weckt den Agenten, wenn ein Hintergrundbefehl endet; also wartet ein `curl` statt des Modells.
+Ein dauerhafter API-Token ist dabei ausdrücklich unerwünscht.
+
+- **Warte-Token pro Rückfrage:** Setzt `update_task` eine Aufgabe auf `feedback`, erzeugt der
+  Server einen eng begrenzten Token und gibt ihn im Ergebnis zurück
+  (`answer_wait: { url, token, expires_at, command }`).
+  - Gilt nur für `GET /api/tasks/{id}/answer` genau dieser Aufgabe, nur lesend.
+  - Gleitende Gültigkeit: 3 Std. ab letzter Verwendung, jede Anfrage verlängert; harte Obergrenze
+    7 Tage ab Ausstellung.
+  - Ungültig, sobald der Endpunkt die Antwort ausgeliefert hat, die Aufgabe gelöscht ist oder eine
+    neue Rückfrage derselben Aufgabe einen neuen Token bekommt.
+  - Gespeichert nur als Hash in eigener Tabelle `answer_tokens` (id, token_hash, user_id, task_id,
+    created_at, expires_at, last_used_at, revoked_at); taucht in keiner Token-Liste der
+    Einstellungen auf.
+- **Endpunkt** `GET /api/tasks/{id}/answer?wait=<s>` (Bearer = Warte-Token; Wartezeit höchstens
+  300 s, damit Proxys die Verbindung nicht kappen): hält die Anfrage über den vorhandenen
+  Änderungs-Broadcast (`app.subscribe()`) offen, bis die Aufgabe `feedback` verlässt.
+  - `200` mit `{ status, answer: [Kommentare des Menschen nach der Frage] }`.
+  - `204` bei Ablauf der Wartezeit ohne Änderung.
+  - `410` bei abgelaufenem/verbrauchtem Token oder gelöschter Aufgabe; `401` sonst.
+- **`command`** ist eine fertige Shell-Schleife (curl, wiederholt bei 204, endet bei 200/410 mit
+  der Ausgabe), die der Agent im Hintergrund startet und dann seinen Zug beendet. Die
+  MCP-Anleitung sagt das so.
+- Voraussetzung in Cloud-Umgebungen: Der Zunder-Host steht in den erlaubten Hosts. Ein Secret ist
+  nicht nötig.
+- Grenzen: Hintergrundbefehle laufen höchstens 2 Std.; danach wacht der Agent kurz auf und startet
+  die Schleife neu (gleicher Token, durch die Nutzung verlängert). Ob eine Sitzung, in der nur ein
+  Hintergrundbefehl wartet, als inaktiv abgeräumt wird, ist offen und wird im Betrieb geprüft;
+  der Chat-Link bleibt der Rückweg.
+- Der Token steht im Verlauf des Agenten. Das ist wegen des engen Zuschnitts (eine Aufgabe, nur
+  lesen, läuft ab) akzeptiert.
+
+Verworfen: Push aus Zunder per `claude -p --cloud` (bräuchte einen claude.ai-Login auf dem
+Server), Check-ins des Agenten per Zeitplan (kosten Tokens), fester API-Token als Netzwerk-Secret
+(dauerhafter Vollzugang).
+
 ### Board
 
 - `boardStatuses(dev)` ohne `feedback`; Rückfrage-Karten liegen in „In Arbeit“, mit Marker
@@ -95,7 +134,10 @@ der Weg dorthin ein Klick sein.
 ### Doku und Tests
 
 - `docs/umstieg.md`, Haupt-Spec, MCP-Anleitung.
-- Kern: Validierung der neuen Felder. Server: Ablehnung ohne `ask_summary`, Annahme mit.
+- Kern: Validierung der neuen Felder. Server: Ablehnung ohne `ask_summary`, Annahme mit;
+  Warte-Token (Zuschnitt auf Aufgabe und Endpunkt, Verlängerung, Obergrenze, Entwertung nach
+  Auslieferung und bei neuer Rückfrage) und Endpunkt (200/204/410/401, Antwort kommt während
+  einer wartenden Anfrage).
 - Web: Unit-Tests für Auswahl und Sortierung der Leiste und den URL-Ersatz über Vorfahren;
   E2E `feedback.spec.ts` und `board.spec.ts` auf Leiste und 5 Spalten umstellen.
 
