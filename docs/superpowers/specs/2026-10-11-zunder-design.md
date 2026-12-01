@@ -63,6 +63,7 @@ Erfolgskriterien:
 | `flame_log` | nur vom Server: abgeschlossene Flammen `{start, end}` der Aufgabe, Grundlage für Minuten je Ziel und Logbuch (Entwurf 2026-11-23, 4.2) |
 | `claimed_by`, `claim_expires_at` | Reservierung durch einen Agenten (Dev-Modus) |
 | `plan`, `branch`, `pr_url` | strukturierte Ergebnisse aus dem Dev-Modus |
+| `session_url`, `ask_summary` | Link zum Chat des Agenten und Kurzfassung der offenen Rückfrage ([Entwurf 2026-12-01](2026-12-01-rueckfrage-leiste-design.md)) |
 | `timing_ref` | Verknüpfung zum Timer in Timing (Abschnitt 6) |
 | `clickup_id` | nur importierte Aufgaben |
 
