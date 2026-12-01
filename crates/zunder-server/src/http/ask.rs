@@ -4,7 +4,8 @@
 //!
 //! A long poll: `200` with `{status, answer}` once the task left `feedback`
 //! (the token is used up), `204` when `wait` seconds passed without that,
-//! `410` for a used-up or expired token or a deleted task, `401` otherwise.
+//! `410` for a used-up or expired token or a deleted task (also while
+//! waiting, e.g. once a new question replaced the token), `401` otherwise.
 //! Ends early with `204` on shutdown.
 
 use std::time::Duration;
@@ -72,7 +73,19 @@ async fn answer(
     let shutdown = app.shutdown_token();
     // Subscribe before reading the state, so no change is missed.
     let mut changes = app.subscribe();
+    let mut woken = false;
     loop {
+        // Registered before the token is looked at, so no revocation is
+        // missed either.
+        let revoked = app.answer_tokens_revoked();
+        tokio::pin!(revoked);
+        revoked.as_mut().enable();
+        // The token was checked on entry; after every wake-up it may have
+        // been revoked meanwhile (a new question issued a new token).
+        if woken {
+            app.ensure_answer_token_active(grant.id).await?;
+        }
+        woken = true;
         match app.read(|state| answer_of(state, grant.task_id)) {
             Some(AnswerState::Waiting) => {}
             Some(AnswerState::Done { status, answer }) => {
@@ -90,6 +103,7 @@ async fn answer(
                 Ok(_) | Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => break,
             },
+            () = &mut revoked => continue,
             () = &mut timeout => break,
             () = shutdown.cancelled() => break,
         }

@@ -1609,6 +1609,19 @@ pub fn revoke_answer_token(conn: &Connection, id: Uuid, now: i64) -> anyhow::Res
     Ok(())
 }
 
+/// Whether the waiting token is still usable at `now`: not revoked and not
+/// expired.
+pub fn answer_token_active(conn: &Connection, id: Uuid, now: i64) -> anyhow::Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM answer_tokens WHERE id = ?1 AND revoked_at IS NULL AND expires_at > ?2",
+            params![id.to_string(), now],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 /// Revokes every active waiting token of a task.
 pub fn revoke_answer_tokens_of_task(
     conn: &Connection,

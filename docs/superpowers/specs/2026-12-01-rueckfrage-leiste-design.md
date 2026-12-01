@@ -94,7 +94,10 @@ Ein dauerhafter API-Token ist dabei ausdrücklich unerwünscht.
   `/intake`), weil `/api` nur API-Token und Sitzungen kennt.
   - `200` mit `{ status, answer: [Kommentare des Menschen nach der Frage] }`.
   - `204` bei Ablauf der Wartezeit ohne Änderung.
-  - `410` bei abgelaufenem/verbrauchtem Token oder gelöschter Aufgabe; `401` sonst. Die Meldung
+  - `410` bei abgelaufenem/verbrauchtem Token oder gelöschter Aufgabe, auch mitten im Warten:
+    Nach jedem Aufwachen prüft der Endpunkt (lesend), ob der Token noch aktiv ist; stellt eine
+    neue Rückfrage einen neuen Token aus, weckt der Server die wartenden Anfragen eigens, auch
+    wenn sich an der Aufgabe nichts geändert hat. `401` sonst. Die Meldung
     beim Token nennt den Rückweg: „Warte-Token abgelaufen oder Antwort schon ausgeliefert – Antwort
     mit get_task lesen; einen neuen Token gibt update_task mit status: feedback.“
 - **`command`** ist eine fertige Shell-Schleife (curl), die der Agent im Hintergrund startet und

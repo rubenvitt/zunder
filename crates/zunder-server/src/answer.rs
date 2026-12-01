@@ -131,6 +131,8 @@ impl App {
             Ok(())
         })
         .await?;
+        // Requests still waiting with an earlier token end now.
+        self.notify_answer_tokens_revoked();
         let url = format!(
             "{}/ask/v1/answer",
             self.config().public_url.as_str().trim_end_matches('/')
@@ -176,6 +178,21 @@ impl App {
             id: row.id,
             task_id: row.task_id,
         }))
+    }
+
+    /// [`AppError::Gone`] once the token of a waiting request was revoked
+    /// (answer delivered, task gone, a new token for the task) or expired.
+    /// Reads only, never takes the writer.
+    pub async fn ensure_answer_token_active(&self, id: Uuid) -> AppResult<()> {
+        let now = now_ms();
+        let active = self
+            .with_reader(move |conn| Ok(db::answer_token_active(conn, id, now)?))
+            .await?;
+        if active {
+            Ok(())
+        } else {
+            Err(AppError::Gone(TOKEN_GONE.into()))
+        }
     }
 
     /// Revokes a waiting token (answer delivered or task gone).
