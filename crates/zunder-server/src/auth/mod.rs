@@ -10,6 +10,9 @@
 //!   ([`crate::calendar`]), stored as SHA-256 hex, grants only the feed.
 //! - **Intake tokens**: `zi_…` of an intake channel ([`crate::intake`]),
 //!   stored as SHA-256 hex in their own table, only accepted by `/intake`.
+//! - **Waiting tokens**: `za_…` for one question of an agent
+//!   ([`crate::answer`]), stored as SHA-256 hex in their own table, only
+//!   accepted by `/ask`.
 //! - **Sessions**: cookie [`SESSION_COOKIE`] with a random 32-byte ID, stored
 //!   as HMAC-SHA256 (key `ZUNDER_SESSION_SECRET`), 30 days sliding expiry.
 //! - **CSRF**: cookie-authenticated requests that change state must carry the
@@ -42,6 +45,9 @@ pub const CALENDAR_TOKEN_PREFIX: &str = "zc_";
 /// Prefix of intake channel tokens (see [`crate::intake`]); only accepted
 /// by `/intake`, never by `/api` or `/mcp`.
 pub const INTAKE_TOKEN_PREFIX: &str = "zi_";
+/// Prefix of waiting tokens (see [`crate::answer`]); only accepted by
+/// `/ask`, never by `/api` or `/mcp`.
+pub const ANSWER_TOKEN_PREFIX: &str = "za_";
 /// Session lifetime (sliding).
 pub const SESSION_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// A session is extended at most this often.
@@ -143,6 +149,11 @@ pub fn new_api_token() -> String {
     format!("{TOKEN_PREFIX}{}", random_secret())
 }
 
+/// A fresh waiting token (`za_…`).
+pub fn new_answer_token() -> String {
+    format!("{ANSWER_TOKEN_PREFIX}{}", random_secret())
+}
+
 /// SHA-256 hex digest (storage form of API tokens).
 pub fn sha256_hex(input: &str) -> String {
     hex(&Sha256::digest(input.as_bytes()))
@@ -188,6 +199,9 @@ mod tests {
         assert!(t[3..]
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        let a = new_answer_token();
+        assert!(a.starts_with("za_"));
+        assert_eq!(a.len(), 3 + 43);
     }
 
     #[test]

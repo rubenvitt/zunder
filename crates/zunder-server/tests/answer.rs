@@ -1,0 +1,313 @@
+//! Waiting for the owner's answer (`GET /ask/v1/answer`): an agent that sets
+//! a task to `feedback` gets a narrow, expiring token and a ready shell loop;
+//! the long poll ends when the task leaves `feedback`.
+
+mod common;
+
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use zunder_core::ids::Id;
+
+use common::{api_token, client_clock, mcp_ok, mcp_post, ops, Auth, TestServer};
+
+struct Setup {
+    s: TestServer,
+    /// API token of the agent.
+    api: String,
+    dev: String,
+}
+
+async fn setup() -> Setup {
+    let s = TestServer::new().await;
+    let api = api_token(&s, "claude").await;
+    let area = mcp_ok(&s, &api, "create_area", json!({"name": "Arbeit"})).await;
+    let area_id = area["area"]["id"].as_str().unwrap().to_owned();
+    let dev = mcp_ok(
+        &s,
+        &api,
+        "create_project",
+        json!({"name": "Zunder", "area_id": area_id, "kind": "dev", "repo": "beispiel/zunder"}),
+    )
+    .await;
+    let dev = dev["project"]["id"].as_str().unwrap().to_owned();
+    Setup { s, api, dev }
+}
+
+impl Setup {
+    async fn task(&self, title: &str) -> String {
+        let r = mcp_ok(
+            &self.s,
+            &self.api,
+            "create_task",
+            json!({"title": title, "location": {"kind": "project", "id": self.dev}}),
+        )
+        .await;
+        r["task"]["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn update(&self, args: Value) -> Value {
+        mcp_ok(&self.s, &self.api, "update_task", args).await
+    }
+
+    /// Asks the owner a question on `task` and returns `answer_wait`.
+    async fn ask(&self, task: &str) -> Value {
+        mcp_ok(
+            &self.s,
+            &self.api,
+            "add_comment",
+            json!({"task_id": task, "body": "Postgres oder SQLite?"}),
+        )
+        .await;
+        let r = self
+            .update(
+                json!({"task_id": task, "status": "feedback", "ask_summary": "Welche Datenbank?"}),
+            )
+            .await;
+        r["answer_wait"].clone()
+    }
+
+    async fn answer(&self, token: &str, wait: u64) -> common::TestResponse {
+        self.s
+            .get(&format!("/ask/v1/answer?wait={wait}"), Auth::Bearer(token))
+            .await
+    }
+}
+
+fn token_of(wait: &Value) -> String {
+    wait["token"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn feedback_returns_answer_wait() {
+    let t = setup().await;
+    let task = t.task("Entwurf").await;
+
+    // Changes that do not enter `feedback` carry no token.
+    let r = t
+        .update(json!({"task_id": task, "status": "in_progress"}))
+        .await;
+    assert!(r.get("answer_wait").is_none(), "{r}");
+
+    let wait = t.ask(&task).await;
+    let url = wait["url"].as_str().unwrap();
+    assert!(url.ends_with("/ask/v1/answer"), "{url}");
+    let token = token_of(&wait);
+    assert!(token.starts_with("za_"), "{token}");
+    assert!(wait["expires_at"].as_str().is_some(), "{wait}");
+    let command = wait["command"].as_str().unwrap();
+    assert!(command.contains(url), "{command}");
+    assert!(command.contains(&token), "{command}");
+    assert!(command.contains("wait=300"), "{command}");
+
+    // Staying in feedback is no new question: no new token.
+    let r = t
+        .update(json!({"task_id": task, "status": "feedback"}))
+        .await;
+    assert!(r.get("answer_wait").is_none(), "{r}");
+    assert_eq!(t.answer(&token, 1).await.status, StatusCode::NO_CONTENT);
+
+    // A second question replaces the token.
+    t.update(json!({"task_id": task, "status": "in_progress"}))
+        .await;
+    let second = token_of(&t.ask(&task).await);
+    assert_ne!(second, token);
+    let r = t.answer(&token, 1).await;
+    assert_eq!(r.status, StatusCode::GONE, "{}", r.text());
+    assert_eq!(r.error_code(), "gone");
+    assert_eq!(t.answer(&second, 1).await.status, StatusCode::NO_CONTENT);
+
+    // A task created in feedback gets a token as well.
+    let r = mcp_ok(
+        &t.s,
+        &t.api,
+        "create_task",
+        json!({"title": "Frage", "status": "feedback", "ask_summary": "Welche Variante?",
+               "location": {"kind": "project", "id": t.dev}}),
+    )
+    .await;
+    assert!(token_of(&r["answer_wait"]).starts_with("za_"), "{r}");
+
+    // Only the hash is stored; the token is no API token in the settings.
+    let conn = rusqlite::Connection::open(t.s.app.config().db_path()).unwrap();
+    let hashes: Vec<String> = conn
+        .prepare("SELECT token_hash FROM answer_tokens")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(hashes.len(), 3);
+    assert!(hashes.iter().all(|h| h.len() == 64 && !h.contains("za_")));
+    let session = t.s.session().await;
+    let r = t.s.get("/api/tokens", Auth::Web(&session)).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(!r.text().contains("za_"), "{}", r.text());
+    assert_eq!(r.json().as_array().unwrap().len(), 1, "{}", r.text());
+}
+
+#[tokio::test]
+async fn answer_wait_times_out_with_204() {
+    let t = setup().await;
+    let task = t.task("Entwurf").await;
+    let token = token_of(&t.ask(&task).await);
+    let r = t.answer(&token, 1).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text());
+    assert!(r.body.is_empty());
+    // Waiting again with the same token works (it slid on).
+    assert_eq!(t.answer(&token, 1).await.status, StatusCode::NO_CONTENT);
+}
+
+/// Starts `GET /ask/v1/answer?wait=…` in the background.
+fn spawn_answer(
+    s: &TestServer,
+    token: &str,
+    wait: u64,
+) -> tokio::task::JoinHandle<(StatusCode, Vec<u8>)> {
+    let router = s.router.clone();
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/ask/v1/answer?wait={wait}"))
+        .header(header::HOST, "localhost")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    tokio::spawn(async move {
+        let response = router.oneshot(req).await.unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, body.to_vec())
+    })
+}
+
+#[tokio::test]
+async fn answer_arrives_while_waiting() {
+    let t = setup().await;
+    let task = t.task("Entwurf").await;
+    let task_id = Id::parse(&task).unwrap();
+    // A note of the owner before the question is no answer.
+    let session = t.s.session().await;
+    let mut clock = client_clock();
+    let r =
+        t.s.push(
+            Auth::Web(&session),
+            &ops(&mut clock, |b| {
+                b.add_comment(task_id, "Vorab: bitte klein halten", None);
+            }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let token = token_of(&t.ask(&task).await);
+
+    let pending = spawn_answer(&t.s, &token, 30);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!pending.is_finished(), "the request waits for the answer");
+
+    // The owner answers in the web UI.
+    let r =
+        t.s.push(
+            Auth::Web(&session),
+            &ops(&mut clock, |b| {
+                b.add_comment(task_id, "SQLite", None);
+                b.set_task(task_id, "status", "in_progress");
+            }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    let (status, body) = tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .expect("the answer arrives within 5 s")
+        .unwrap();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["status"], "in_progress");
+    let answer = body["answer"].as_array().unwrap();
+    assert_eq!(answer.len(), 1, "{body}");
+    assert_eq!(answer[0]["body"], "SQLite");
+    assert!(answer[0]["author"].is_null());
+
+    // The answer was delivered: the token is used up.
+    let r = t.answer(&token, 1).await;
+    assert_eq!(r.status, StatusCode::GONE, "{}", r.text());
+}
+
+#[tokio::test]
+async fn answer_after_close_or_delete() {
+    let t = setup().await;
+    let closed = t.task("Erledigt").await;
+    let token = token_of(&t.ask(&closed).await);
+    t.update(json!({"task_id": closed, "status": "done"})).await;
+    let r = t.answer(&token, 1).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["status"], "done");
+    assert_eq!(r.json()["answer"], json!([]));
+
+    let deleted = t.task("Gelöscht").await;
+    let token = token_of(&t.ask(&deleted).await);
+    mcp_ok(&t.s, &t.api, "delete_task", json!({"task_id": deleted})).await;
+    let r = t.answer(&token, 1).await;
+    assert_eq!(r.status, StatusCode::GONE, "{}", r.text());
+    assert_eq!(r.error_code(), "gone");
+}
+
+#[tokio::test]
+async fn answer_token_is_scoped() {
+    let t = setup().await;
+    let task = t.task("Entwurf").await;
+    let token = token_of(&t.ask(&task).await);
+
+    // The waiting token opens neither /api nor /mcp.
+    let r = t.s.get("/api/me", Auth::Bearer(&token)).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text());
+    let r = mcp_post(
+        &t.s,
+        &token,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text());
+
+    // /ask takes nothing but a waiting token.
+    let r = t.answer(&t.api, 1).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text());
+    let r = t.answer(common::BOOTSTRAP, 1).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text());
+    let session = t.s.session().await;
+    let r = t.s.get("/ask/v1/answer?wait=1", Auth::Web(&session)).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text());
+    let r = t.s.get("/ask/v1/answer?wait=1", Auth::None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text());
+    let r = t.answer("za_unbekannt", 1).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text());
+
+    // A bad wait is a bad request; the wait is capped at 300 s.
+    let r =
+        t.s.get("/ask/v1/answer?wait=lang", Auth::Bearer(&token))
+            .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
+    use zunder_server::http::ask::wait_secs;
+    assert_eq!(wait_secs(Some(9999)), 300);
+    assert_eq!(wait_secs(None), 300);
+    assert_eq!(wait_secs(Some(0)), 1);
+    assert_eq!(wait_secs(Some(42)), 42);
+}
+
+#[tokio::test]
+async fn answer_wait_ends_on_shutdown() {
+    let t = setup().await;
+    let task = t.task("Entwurf").await;
+    let token = token_of(&t.ask(&task).await);
+    let pending = spawn_answer(&t.s, &token, 30);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    t.s.app.shutdown_token().cancel();
+    let (status, _) = tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .expect("the wait ends on shutdown")
+        .unwrap();
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}

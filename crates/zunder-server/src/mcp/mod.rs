@@ -31,6 +31,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{json, Map, Value};
+use uuid::Uuid;
 
 use crate::app::{App, Source};
 use crate::auth::middleware::bearer_token;
@@ -80,7 +81,10 @@ Wechsel nach feedback braucht ask_summary (Kurzfassung, eine Zeile, höchstens 1
 sonst lehnt der Server mit ask_summary_missing ab; bei claim_task gibt der Agent session_url \
 an, den Link zu seinem Chat; \
 die Oberfläche zeigt den letzten Kommentar als Frage. Antwortet der Mensch dort, kommt die Aufgabe \
-wieder auf in_progress. blocked bleibt für Warten auf andere Aufgaben, Dienste oder Dritte; review \
+wieder auf in_progress. Nach update_task auf feedback answer_wait.command im Hintergrund starten \
+(Claude Code: Bash mit run_in_background) und den Zug beenden; endet der Befehl, steht die Antwort \
+in seiner Ausgabe. Nach 2 Std. Abbruch einfach neu starten. \
+blocked bleibt für Warten auf andere Aufgaben, Dienste oder Dritte; review \
 heißt: PR wartet auf Review. Phönix: phoenix markiert Feuer-Schritte und Flammen einer ISO-Woche; \
 start_flame/stop_flame messen Deep-Work-Blöcke (mit Timing, falls angebunden). \
 Zeitangaben: due als JJJJ-MM-TT oder RFC 3339 mit Offset, remind_at als RFC 3339. \
@@ -249,6 +253,7 @@ async fn handle_post(
     };
 
     let source = principal.mcp_source();
+    let user_id = principal.user_id;
     let reply = match message {
         Value::Array(items) if items.is_empty() => Some(rpc_error(
             Value::Null,
@@ -258,13 +263,13 @@ async fn handle_post(
         Value::Array(items) => {
             let mut responses = Vec::new();
             for item in items {
-                if let Some(r) = handle_message(&app, &source, item).await {
+                if let Some(r) = handle_message(&app, &source, user_id, item).await {
                     responses.push(r);
                 }
             }
             (!responses.is_empty()).then_some(Value::Array(responses))
         }
-        single => handle_message(&app, &source, single).await,
+        single => handle_message(&app, &source, user_id, single).await,
     };
     match reply {
         Some(body) => Json(body).into_response(),
@@ -273,7 +278,12 @@ async fn handle_post(
 }
 
 /// Handles one message; `None` for notifications and client responses.
-async fn handle_message(app: &App, source: &Source, message: Value) -> Option<Value> {
+async fn handle_message(
+    app: &App,
+    source: &Source,
+    user_id: Uuid,
+    message: Value,
+) -> Option<Value> {
     let Value::Object(obj) = message else {
         return Some(rpc_error(
             Value::Null,
@@ -318,13 +328,14 @@ async fn handle_message(app: &App, source: &Source, message: Value) -> Option<Va
             codes::INVALID_REQUEST,
             "id muss ein Text oder eine Zahl sein",
         )),
-        Some(id) => Some(handle_request(app, source, id, method, params).await),
+        Some(id) => Some(handle_request(app, source, user_id, id, method, params).await),
     }
 }
 
 async fn handle_request(
     app: &App,
     source: &Source,
+    user_id: Uuid,
     id: Value,
     method: &str,
     params: Value,
@@ -369,7 +380,7 @@ async fn handle_request(
                     )
                 }
             };
-            match tools::call(app, source.clone(), name, args).await {
+            match tools::call(app, source.clone(), user_id, name, args).await {
                 Some(result) => rpc_result(id, result),
                 None => rpc_error(
                     id,

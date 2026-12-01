@@ -70,7 +70,9 @@ Ein dauerhafter API-Token ist dabei ausdrücklich unerwünscht.
 - **Warte-Token pro Rückfrage:** Setzt `update_task` eine Aufgabe auf `feedback`, erzeugt der
   Server einen eng begrenzten Token und gibt ihn im Ergebnis zurück
   (`answer_wait: { url, token, expires_at, command }`).
-  - Gilt nur für `GET /api/tasks/{id}/answer` genau dieser Aufgabe, nur lesend.
+  - Gilt nur für `GET /ask/v1/answer` und nur für genau diese Aufgabe (die Aufgabe ergibt sich
+    aus dem Token), nur lesend. `/api` und `/mcp` nehmen ihn nie an, `/ask` nimmt weder API-Token
+    noch Sitzung.
   - Gleitende Gültigkeit: 3 Std. ab letzter Verwendung, jede Anfrage verlängert; harte Obergrenze
     7 Tage ab Ausstellung.
   - Ungültig, sobald der Endpunkt die Antwort ausgeliefert hat, die Aufgabe gelöscht ist oder eine
@@ -78,9 +80,11 @@ Ein dauerhafter API-Token ist dabei ausdrücklich unerwünscht.
   - Gespeichert nur als Hash in eigener Tabelle `answer_tokens` (id, token_hash, user_id, task_id,
     created_at, expires_at, last_used_at, revoked_at); taucht in keiner Token-Liste der
     Einstellungen auf.
-- **Endpunkt** `GET /api/tasks/{id}/answer?wait=<s>` (Bearer = Warte-Token; Wartezeit höchstens
-  300 s, damit Proxys die Verbindung nicht kappen): hält die Anfrage über den vorhandenen
-  Änderungs-Broadcast (`app.subscribe()`) offen, bis die Aufgabe `feedback` verlässt.
+- **Endpunkt** `GET /ask/v1/answer?wait=<s>` (Bearer = Warte-Token; Wartezeit höchstens und
+  standardmäßig 300 s, damit Proxys die Verbindung nicht kappen): hält die Anfrage über den
+  vorhandenen Änderungs-Broadcast (`app.subscribe()`) offen, bis die Aufgabe `feedback` verlässt;
+  endet beim Herunterfahren wie `/api/sync/events`. Er liegt außerhalb von `/api` (wie
+  `/intake`), weil `/api` nur API-Token und Sitzungen kennt.
   - `200` mit `{ status, answer: [Kommentare des Menschen nach der Frage] }`.
   - `204` bei Ablauf der Wartezeit ohne Änderung.
   - `410` bei abgelaufenem/verbrauchtem Token oder gelöschter Aufgabe; `401` sonst.

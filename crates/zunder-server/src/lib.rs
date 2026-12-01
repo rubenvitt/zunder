@@ -13,12 +13,14 @@
 //! - [`calendar`]: calendar feed (iCalendar) of flames and timed tasks
 //! - [`focus`]: "Erst für dich" in Heute (day clicked away, task picked)
 //! - [`intake`]: intake channels (write-only task creation for other servers)
+//! - [`answer`]: waiting tokens (an agent waits for the answer to its question)
 //! - [`settings`]: settings changed in the web UI (Timing bridge)
 //! - [`suggest`]: proposals for inbox tasks from a decision model (Jev)
 //! - [`timing`]: client for the Timing web API
 //! - [`backup`]: nightly `VACUUM INTO` backups
 //! - [`healthcheck`]: client for the `healthcheck` subcommand
 
+pub mod answer;
 pub mod app;
 pub mod auth;
 pub mod backup;
