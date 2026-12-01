@@ -7,6 +7,7 @@ import { ASK_BAR_FOLD, askAge, askHeadline, pendingQuestion } from "../sync/feed
 import type { Task } from "../sync/types";
 import { hlcLabel } from "../labels";
 import { commentsOf, data, now, taskIndex } from "../state/store";
+import { shorten } from "../state/actions";
 import { openTask } from "../state/ui";
 import { chatHref } from "./Feedback";
 import { Icon } from "./Icon";
@@ -65,7 +66,7 @@ function AskEntry(props: { task: Task; showProject?: boolean }) {
       <span class="ask-entry-chat">
         <Show when={chatHref(props.task)}>
           {(href) => (
-            <a class="btn btn-small ask-chat" href={href()} target="_blank" rel="noopener noreferrer" aria-label="Chat öffnen" title="Chat des Agenten in neuem Tab öffnen" onClick={(e) => e.stopPropagation()}>
+            <a class="btn btn-small ask-chat" href={href()} target="_blank" rel="noopener noreferrer" aria-label={`Chat zu „${shorten(props.task.title)}“ öffnen`} title="Chat des Agenten in neuem Tab öffnen" onClick={(e) => e.stopPropagation()}>
               <span class="ask-chat-text" aria-hidden="true">
                 Chat ↗
               </span>

@@ -29,16 +29,20 @@ test("Rückfrage: Leiste zeigt, was wartet, Antworten gibt die Aufgabe zurück",
   await expect(bar.getByRole("heading")).toHaveText("Wartet auf dich · 2");
   const entry = bar.locator(`.ask-entry[data-task-id="${asking}"]`);
   await expect(entry.locator(".ask-entry-text")).toHaveText("Nach Datum oder nach Rang sortieren?");
-  await expect(entry.getByRole("link", { name: "Chat öffnen" })).toHaveAttribute("href", rootChat);
-  await expect(entry.getByRole("link", { name: "Chat öffnen" })).toHaveAttribute("target", "_blank");
+  // Each chat link names its task, so a screen reader can tell them apart.
+  await expect(entry.getByRole("link", { name: `Chat zu „Sortierung ${s}“ öffnen` })).toHaveAttribute("href", rootChat);
+  await expect(entry.getByRole("link", { name: `Chat zu „Sortierung ${s}“ öffnen` })).toHaveAttribute("target", "_blank");
   // A subtask without its own link reaches the chat of its parent; without a summary, the question's first line.
   const subEntry = bar.locator(`.ask-entry[data-task-id="${sub}"]`);
   await expect(subEntry.locator(".ask-entry-text")).toHaveText("Welche Farbe?");
-  await expect(subEntry.getByRole("link", { name: "Chat öffnen" })).toHaveAttribute("href", epicChat);
+  await expect(subEntry.getByRole("link", { name: `Chat zu „Teil mit Frage ${s}“ öffnen` })).toHaveAttribute("href", epicChat);
 
   // The card lies in "In Arbeit" with a marker.
   const column = page.locator('.board-column[data-status="in_progress"]');
-  await expect(column.locator(".card", { hasText: `Sortierung ${s}` }).locator(".card-asking")).toHaveText("Rückfrage");
+  const askingCard = column.locator(".card", { hasText: `Sortierung ${s}` });
+  await expect(askingCard.locator(".card-asking")).toHaveText("Rückfrage");
+  // Said once: the marker replaces the status chip on the card.
+  await expect(askingCard.locator(".chip-status-feedback")).toHaveCount(0);
 
   // A subtask that asks shows on its root card and opens the subtask.
   const below = card(page, `Epic ${s}`).locator(".ask-below");
@@ -119,10 +123,29 @@ test("Leiste mobil: Einträge untereinander, Chat als Symbolknopf @mobile", asyn
   await expect(entries).toHaveCount(2);
   const [first, second] = [await entries.nth(0).boundingBox(), await entries.nth(1).boundingBox()];
   expect(second!.y).toBeGreaterThan(first!.y + first!.height - 1);
-  const chat = entries.nth(0).getByRole("link", { name: "Chat öffnen" });
+  const chat = entries.nth(0).getByRole("link", { name: `Chat zu „Erste ${s}“ öffnen` });
   await expect(chat.locator(".ask-chat-icon")).toBeVisible();
   await expect(chat.locator(".ask-chat-text")).toBeHidden();
-  await expect(entries.nth(1).getByRole("link", { name: "Chat öffnen" })).toHaveCount(0);
+  await expect(entries.nth(1).getByRole("link", { name: /^Chat zu/ })).toHaveCount(0);
+});
+
+test("Rückfrage aus der Oberfläche zeigt die Frage, nicht die alte Kurzfassung", async ({ page }) => {
+  const s = suffix();
+  const seeder = new Seeder();
+  const area = seeder.area(`Arbeit ${s}`);
+  const project = seeder.project(`Wieder ${s}`, area, { kind: "dev", repo: "example/app" });
+  // An earlier question left its summary behind.
+  const task = seeder.task(`Zweite Runde ${s}`, { location: { kind: "project", id: project }, status: "in_progress", ask_summary: "Alte Kurzfassung" });
+  seeder.raw("comment", newId(), { task_id: task, body: "Lieber Variante B?", author: "claude-code" });
+  await seeder.push(page);
+  await openApp(page, `#/bereiche/project/${project}`);
+
+  await card(page, `Zweite Runde ${s}`).click();
+  await page.getByLabel("Status").selectOption("feedback");
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("feedback");
+  await expect.poll(async () => (await entityFields(page, "task", task)).ask_summary ?? null).toBeNull();
+  const entry = page.locator(`.ask-bar .ask-entry[data-task-id="${task}"]`);
+  await expect(entry.locator(".ask-entry-text")).toHaveText("Lieber Variante B?");
 });
 
 test("Rückfrage gibt es nur in Dev-Projekten", async ({ page }) => {

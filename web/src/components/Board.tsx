@@ -326,7 +326,7 @@ function Card(props: {
           </button>
         )}
       </Show>
-      <TaskMeta task={props.task} />
+      <TaskMeta task={props.task} askMarked />
       <Show when={taskIndex().progress(props.task.id).total > 0 || readyToClose() || prMerged() || readyToStart()}>
         <span class="card-subtasks-bar">
           <Show when={taskIndex().progress(props.task.id).total > 0}>
