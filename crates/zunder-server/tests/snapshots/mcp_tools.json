@@ -240,6 +240,10 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "ask_summary": {
+          "description": "Kurzfassung der offenen Rückfrage, eine Zeile, höchstens 120 Zeichen. Pflicht, wenn status auf feedback wechselt; ersetzt nie die Frage im Kommentar.",
+          "type": "string"
+        },
         "blocked_by": {
           "description": "Aufgaben, die vorher erledigt sein müssen (IDs, Kennungen wie „ZUN-42“ oder ClickUp-IDs); ersetzt die ganze Liste. Die Gegenrichtung („blocks“) ergibt sich daraus. Eine Aufgabe kann nicht sich selbst und nicht gegenseitig mit einer anderen blockieren.",
           "items": {
@@ -445,6 +449,10 @@
           "description": "Erinnerung als RFC-3339-Zeitpunkt mit Offset.",
           "type": "string"
         },
+        "session_url": {
+          "description": "Link zum laufenden Chat des Agenten (http/https), z. B. https://claude.ai/code/session_…. Setzen, wenn der Agent eine teilbare Chat-URL hat.",
+          "type": "string"
+        },
         "status": {
           "description": "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet auf Review), blocked, done, dropped. feedback und review nur in Dev-Projekten.",
           "enum": [
@@ -518,6 +526,13 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "ask_summary": {
+          "description": "Kurzfassung der offenen Rückfrage, eine Zeile, höchstens 120 Zeichen. Pflicht, wenn status auf feedback wechselt; ersetzt nie die Frage im Kommentar. null entfernt den Wert.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "blocked_by": {
           "description": "Aufgaben, die vorher erledigt sein müssen (IDs, Kennungen wie „ZUN-42“ oder ClickUp-IDs); ersetzt die ganze Liste. [] oder null entfernt alle. Die Gegenrichtung („blocks“) ergibt sich daraus. Eine Aufgabe kann nicht sich selbst und nicht gegenseitig mit einer anderen blockieren.",
           "items": {
@@ -738,6 +753,13 @@
         },
         "remind_at": {
           "description": "Erinnerung als RFC-3339-Zeitpunkt mit Offset. null entfernt den Wert.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_url": {
+          "description": "Link zum laufenden Chat des Agenten (http/https), z. B. https://claude.ai/code/session_…. Setzen, wenn der Agent eine teilbare Chat-URL hat. null entfernt den Wert.",
           "type": [
             "string",
             "null"
@@ -983,6 +1005,10 @@
         },
         "clickup_id": {
           "description": "ClickUp-ID einer importierten Aufgabe (statt task_id).",
+          "type": "string"
+        },
+        "session_url": {
+          "description": "Link zum laufenden Chat des Agenten (http/https), z. B. https://claude.ai/code/session_…. Setzen, wenn der Agent eine teilbare Chat-URL hat.",
           "type": "string"
         },
         "task_id": {

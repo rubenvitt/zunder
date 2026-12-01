@@ -54,6 +54,8 @@ const TASK_FIELDS: &[&str] = &[
     ft::PLAN,
     ft::BRANCH,
     ft::PR_URL,
+    ft::SESSION_URL,
+    ft::ASK_SUMMARY,
     ft::GOAL_ID,
     ft::PLANNED_ON,
     ft::DAY_RANK,
@@ -876,6 +878,7 @@ async fn create_task(app: &App, source: Source, args: &Args) -> AppResult<Value>
         .unwrap_or_else(|| Location::Inbox.to_value());
     let parent = args.task_link("parent_id")?.flatten();
     let mut fields = present(args, TASK_FIELDS, false);
+    refuse_feedback_without_summary(None, &fields)?;
     if let Some(ack) = undated_ack_value(args)?.filter(|v| !v.is_null()) {
         fields.push((ft::UNDATED_ACK, ack));
     }
@@ -1048,6 +1051,7 @@ async fn update_task(app: &App, source: Source, args: &Args) -> AppResult<Value>
                     if !force {
                         refuse_close_with_open_subtasks(state, &task, &fields)?;
                     }
+                    refuse_feedback_without_summary(Some(&task), &fields)?;
                     refuse_invalid_recurrence(&fields, Some(&task), task.parent_id.is_some())?;
                     // Instances that existed before, to tell the one this
                     // call makes the server create (contract 3.1).
@@ -1250,6 +1254,37 @@ fn refuse_invalid_recurrence(
     })
 }
 
+/// Whether a call makes the task wait for the owner: `status` is set to
+/// `feedback` and the task was not in `feedback` before (`None` is a new task).
+fn enters_feedback(task: Option<&zunder_core::Task>, fields: &[(&'static str, Value)]) -> bool {
+    status_given(fields) == Some(TaskStatus::Feedback)
+        && task.is_none_or(|t| t.status != TaskStatus::Feedback)
+}
+
+/// Refuses handing a task to the owner without a one-line summary of the
+/// question; the full question stays the comment.
+fn refuse_feedback_without_summary(
+    task: Option<&zunder_core::Task>,
+    fields: &[(&'static str, Value)],
+) -> AppResult<()> {
+    if !enters_feedback(task, fields) {
+        return Ok(());
+    }
+    let given = fields
+        .iter()
+        .any(|(k, v)| *k == ft::ASK_SUMMARY && !v.is_null());
+    if given {
+        return Ok(());
+    }
+    Err(AppError::BadRequest {
+        code: "ask_summary_missing",
+        message: "Rückfrage braucht eine Kurzfassung (ask_summary, eine Zeile, höchstens 120 \
+                  Zeichen). Die vollständige Frage vorher als Kommentar stellen (add_comment). \
+                  Es wurde nichts geändert."
+            .to_owned(),
+    })
+}
+
 /// Most open subtasks named in the `open_subtasks` refusal.
 const MAX_LISTED_SUBTASKS: usize = 10;
 
@@ -1364,6 +1399,7 @@ async fn claim_task(app: &App, source: Source, args: &Args) -> AppResult<Value> 
     let target = args.task_ref()?;
     let agent = agent_name(args)?.ok_or_else(|| invalid("Parameter „agent“ fehlt."))?;
     let ttl = args.int("ttl_minutes", 1, 10_080, 120)?;
+    let session_url = args.non_empty_str(ft::SESSION_URL)?.map(str::to_owned);
     let now = system_time_ms();
     let expires = format_ms((now + ttl * 60_000) as i64);
     let (id, warnings) = app
@@ -1383,6 +1419,9 @@ async fn claim_task(app: &App, source: Source, args: &Args) -> AppResult<Value> 
             }
             batch.set_task(id, ft::CLAIMED_BY, agent);
             batch.set_task(id, ft::CLAIM_EXPIRES_AT, expires);
+            if let Some(url) = session_url {
+                batch.set_task(id, ft::SESSION_URL, url);
+            }
             Ok(id)
         })
         .await?;

@@ -265,6 +265,11 @@ const PLANNED_ON: &str = "Tag, für den die Aufgabe eingeplant ist (JJJJ-MM-TT).
 const DAY_RANK: &str = "Reihenfolge innerhalb des geplanten Tages (Text, aufsteigend sortiert). \
     Setzt plan_day selbst.";
 
+const SESSION_URL: &str = "Link zum laufenden Chat des Agenten (http/https), z. B. \
+    https://claude.ai/code/session_…. Setzen, wenn der Agent eine teilbare Chat-URL hat.";
+const ASK_SUMMARY: &str = "Kurzfassung der offenen Rückfrage, eine Zeile, höchstens 120 Zeichen. \
+    Pflicht, wenn status auf feedback wechselt; ersetzt nie die Frage im Kommentar.";
+
 const WAITING_ON: &str = "Wartet auf (optional): wer gerade die Entscheidung hat, ein Name wie \
     „Anna“ (getrimmt, höchstens 500 Zeichen; leer wie null). Setzen macht eine offene Aufgabe \
     blocked; wird der Name entfernt und blockiert sonst nichts, wird sie wieder open. \
@@ -361,6 +366,8 @@ fn task_fields(nullable: bool) -> Vec<(&'static str, Value)> {
         ("plan", text("Plan (Markdown), z. B. aus dem Dev-Modus.")),
         ("branch", text("Git-Branch der Umsetzung.")),
         ("pr_url", text("URL des Pull Requests (http/https).")),
+        ("session_url", text(SESSION_URL)),
+        ("ask_summary", text(ASK_SUMMARY)),
         (
             "undated_ack",
             if nullable {
@@ -804,6 +811,7 @@ pub fn definitions() -> Vec<ToolDef> {
                     vec![
                         ("agent", string("Name des Agenten, z. B. „claude-code@laptop“.")),
                         ("ttl_minutes", integer("Gültigkeit in Minuten.", 1, 10080, 120)),
+                        ("session_url", string(SESSION_URL)),
                     ],
                 ),
                 &["agent"],

@@ -573,7 +573,7 @@ async fn feedback_is_a_dev_status() {
         &s,
         &t,
         "update_task",
-        json!({"task_id": task, "status": "feedback"}),
+        json!({"task_id": task, "status": "feedback", "ask_summary": "Entwurf so freigeben?"}),
     )
     .await;
     assert_eq!(
@@ -586,11 +586,97 @@ async fn feedback_is_a_dev_status() {
         &s,
         &t,
         "create_task",
-        json!({"title": "Frage", "status": "feedback", "location": {"kind": "project", "id": std_project}}),
+        json!({"title": "Frage", "status": "feedback", "ask_summary": "Welche Variante?", "location": {"kind": "project", "id": std_project}}),
     )
     .await;
     assert_eq!(code, "dev_only");
     assert!(message.contains("feedback"), "{message}");
+}
+
+#[tokio::test]
+async fn feedback_needs_a_summary() {
+    let (s, t) = setup().await;
+    let (_, dev, _) = structure(&s, &t).await;
+    let task = create(
+        &s,
+        &t,
+        json!({"title": "Entwurf", "location": {"kind": "project", "id": dev}}),
+    )
+    .await;
+    let (code, message) = mcp_err(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback"}),
+    )
+    .await;
+    assert_eq!(code, "ask_summary_missing");
+    assert!(message.contains("ask_summary"), "{message}");
+    let r = mcp_ok(&s, &t, "get_task", json!({"task_id": task})).await;
+    assert_eq!(r["task"]["status"], "open");
+
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback", "ask_summary": "Postgres oder SQLite?"}),
+    )
+    .await;
+    assert_eq!(r["task"]["ask_summary"], "Postgres oder SQLite?");
+
+    // Already waiting: no new summary needed.
+    mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback"}),
+    )
+    .await;
+
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "create_task",
+        json!({"title": "Frage", "status": "feedback", "location": {"kind": "project", "id": dev}}),
+    )
+    .await;
+    assert_eq!(code, "ask_summary_missing");
+}
+
+#[tokio::test]
+async fn session_url_on_claim_and_update() {
+    let (s, t) = setup().await;
+    let (_, dev, _) = structure(&s, &t).await;
+    let task = create(
+        &s,
+        &t,
+        json!({"title": "Chat", "location": {"kind": "project", "id": dev}}),
+    )
+    .await;
+    let r = mcp_ok(
+        &s,
+        &t,
+        "claim_task",
+        json!({"task_id": task, "agent": "claude-code@laptop", "session_url": "https://claude.ai/code/session_x"}),
+    )
+    .await;
+    assert_eq!(r["task"]["session_url"], "https://claude.ai/code/session_x");
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "session_url": null}),
+    )
+    .await;
+    assert!(r["task"]["session_url"].is_null());
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "claim_task",
+        json!({"task_id": task, "agent": "claude-code@laptop", "session_url": "kein-link"}),
+    )
+    .await;
+    assert!(!code.is_empty());
 }
 
 #[tokio::test]
@@ -2013,7 +2099,7 @@ async fn parent_status_follows_subtasks() {
         &s,
         &t,
         "update_task",
-        json!({"task_id": a, "status": "feedback"}),
+        json!({"task_id": a, "status": "feedback", "ask_summary": "Welche Variante?"}),
     )
     .await;
     assert_eq!(status(epic.clone()).await, "in_progress");
