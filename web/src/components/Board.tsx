@@ -2,6 +2,7 @@
 
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { compareTasks, hasOpenChildren, isClaimActive, isClosed } from "../sync/derived";
+import { askEntries } from "../sync/feedback";
 import { compareHlc } from "../sync/hlc";
 import type { Task, TaskStatus } from "../sync/types";
 import { boardStatuses, STATUS_LABELS } from "../labels";
@@ -9,6 +10,7 @@ import { placeTask, setStatus, shorten } from "../state/actions";
 import { data, now, taskIndex } from "../state/store";
 import { detailId, registerList, selectedId, setActiveBoard, setDetailId, setSelectedId, toast } from "../state/ui";
 import { columnOf, statusAfterMove } from "./board-columns";
+import { AskBar } from "./AskBar";
 import { EmptyState } from "./EmptyState";
 import { Icon } from "./Icon";
 import { PrBadge } from "./PrBadge";
@@ -120,87 +122,93 @@ export function Board(props: BoardProps) {
     return idx < 0 ? cards.length : idx;
   }
 
+  // Questions waiting on the owner anywhere in the board's tasks, subtasks included.
+  const asking = createMemo(() => askEntries(props.tasks, (id) => taskIndex().descendantsOf(id)));
+
   return (
-    <div class="board" role="region" aria-label={props.label}>
-      <For each={statuses()}>
-        {(status) => (
-          <section
-            class="board-column"
-            classList={{ "drop-active": dropTarget()?.status === status }}
-            data-status={status}
-            onDragOver={(e) => {
-              if (!dragId()) return;
-              e.preventDefault();
-              if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-              const list = e.currentTarget.querySelector<HTMLElement>(".board-cards");
-              if (list) setDropTarget({ status, index: dropIndex(e, list) });
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              const id = dragId() ?? e.dataTransfer?.getData("text/plain") ?? null;
-              const target = dropTarget();
-              setDropTarget(null);
-              setDragId(null);
-              if (id) move(id, status, target?.status === status ? target.index : column(status).length);
-            }}
-          >
-            <header class="board-column-head">
-              <span>{STATUS_LABELS[status]}</span>
-              <span class="count">{column(status).length}</span>
-            </header>
-            <ul class="board-cards">
-              <For each={shown(status)}>
-                {(task, i) => (
-                  <>
-                    <Show when={dropTarget()?.status === status && dropTarget()?.index === i() && dragId() !== task.id}>
-                      <li class="drop-indicator" aria-hidden="true" />
-                    </Show>
-                    <Card
-                      task={task}
-                      devDetails={props.devDetails}
-                      selected={selectedId() === task.id}
-                      dragging={dragId() === task.id}
-                      onDragStart={(e) => {
-                        setDragId(task.id);
-                        e.dataTransfer?.setData("text/plain", task.id);
-                        if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-                      }}
-                      onDragEnd={() => {
-                        setDragId(null);
-                        setDropTarget(null);
-                      }}
-                    />
-                  </>
-                )}
-              </For>
-              <Show when={dropTarget()?.status === status && (dropTarget()?.index ?? -1) >= shown(status).filter((t) => t.id !== dragId()).length}>
-                <li class="drop-indicator" aria-hidden="true" />
+    <>
+      <AskBar tasks={asking()} showProject={props.devDetails} />
+      <div class="board" role="region" aria-label={props.label}>
+        <For each={statuses()}>
+          {(status) => (
+            <section
+              class="board-column"
+              classList={{ "drop-active": dropTarget()?.status === status }}
+              data-status={status}
+              onDragOver={(e) => {
+                if (!dragId()) return;
+                e.preventDefault();
+                if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+                const list = e.currentTarget.querySelector<HTMLElement>(".board-cards");
+                if (list) setDropTarget({ status, index: dropIndex(e, list) });
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const id = dragId() ?? e.dataTransfer?.getData("text/plain") ?? null;
+                const target = dropTarget();
+                setDropTarget(null);
+                setDragId(null);
+                if (id) move(id, status, target?.status === status ? target.index : column(status).length);
+              }}
+            >
+              <header class="board-column-head">
+                <span>{STATUS_LABELS[status]}</span>
+                <span class="count">{column(status).length}</span>
+              </header>
+              <ul class="board-cards">
+                <For each={shown(status)}>
+                  {(task, i) => (
+                    <>
+                      <Show when={dropTarget()?.status === status && dropTarget()?.index === i() && dragId() !== task.id}>
+                        <li class="drop-indicator" aria-hidden="true" />
+                      </Show>
+                      <Card
+                        task={task}
+                        devDetails={props.devDetails}
+                        selected={selectedId() === task.id}
+                        dragging={dragId() === task.id}
+                        onDragStart={(e) => {
+                          setDragId(task.id);
+                          e.dataTransfer?.setData("text/plain", task.id);
+                          if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                        }}
+                        onDragEnd={() => {
+                          setDragId(null);
+                          setDropTarget(null);
+                        }}
+                      />
+                    </>
+                  )}
+                </For>
+                <Show when={dropTarget()?.status === status && (dropTarget()?.index ?? -1) >= shown(status).filter((t) => t.id !== dragId()).length}>
+                  <li class="drop-indicator" aria-hidden="true" />
+                </Show>
+              </ul>
+              <Show when={status === "done" && (hiddenDone() > 0 || props.archive)}>
+                <div class="board-column-foot">
+                  <Show when={hiddenDone() > 0}>
+                    <button class="btn btn-ghost btn-small" aria-expanded={doneExpanded()} onClick={() => setDoneExpanded(!doneExpanded())}>
+                      {doneExpanded() ? "Weniger zeigen" : `${hiddenDone()} weitere zeigen`}
+                    </button>
+                  </Show>
+                  <Show when={props.archive}>
+                    <button class="btn btn-ghost btn-small" onClick={() => setArchiveOpen(true)} title="Erledigt vor mehr als 3 Tagen">
+                      <Icon name="archive" size={14} /> Ältere erledigte
+                    </button>
+                  </Show>
+                </div>
               </Show>
-            </ul>
-            <Show when={status === "done" && (hiddenDone() > 0 || props.archive)}>
-              <div class="board-column-foot">
-                <Show when={hiddenDone() > 0}>
-                  <button class="btn btn-ghost btn-small" aria-expanded={doneExpanded()} onClick={() => setDoneExpanded(!doneExpanded())}>
-                    {doneExpanded() ? "Weniger zeigen" : `${hiddenDone()} weitere zeigen`}
-                  </button>
-                </Show>
-                <Show when={props.archive}>
-                  <button class="btn btn-ghost btn-small" onClick={() => setArchiveOpen(true)} title="Erledigt vor mehr als 3 Tagen">
-                    <Icon name="archive" size={14} /> Ältere erledigte
-                  </button>
-                </Show>
-              </div>
-            </Show>
-          </section>
-        )}
-      </For>
-      <Show when={archiveOpen() && props.archive}>
-        {(archive) => <ArchiveDialog tasks={archive()()} showLocation={props.devDetails} onClose={() => setArchiveOpen(false)} />}
-      </Show>
-    </div>
+            </section>
+          )}
+        </For>
+        <Show when={archiveOpen() && props.archive}>
+          {(archive) => <ArchiveDialog tasks={archive()()} showLocation={props.devDetails} onClose={() => setArchiveOpen(false)} />}
+        </Show>
+      </div>
+    </>
   );
 }
 

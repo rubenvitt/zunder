@@ -21,6 +21,15 @@ const LINK_SELECTOR = "a[data-task-id], a[data-task-ref]";
 const SHOW_DELAY_MS = 350;
 const HIDE_DELAY_MS = 150;
 
+/** Only http(s) and mailto links become clickable; anything else (javascript:, data: …) is shown as text. */
+export function safeHref(url: string): string | undefined {
+  try {
+    return ["http:", "https:", "mailto:"].includes(new URL(url).protocol) ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The live task an element links to. */
 function taskOf(el: Element): Task | undefined {
   const index = taskIndex();
