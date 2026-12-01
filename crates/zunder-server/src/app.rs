@@ -1554,11 +1554,12 @@ impl App {
 
     /// Writes a backup (`VACUUM INTO`) to `<data>/backups/zunder-<local
     /// timestamp>.db` and keeps the newest [`BACKUPS_TO_KEEP`]. Also removes
-    /// expired sessions and stale OAuth rows, whether or not the backup
-    /// succeeds.
+    /// expired sessions, stale OAuth rows and waiting tokens that expired or
+    /// were revoked more than [`crate::answer::ANSWER_PURGE_GRACE_MS`] ago,
+    /// whether or not the backup succeeds.
     pub async fn backup_now(&self) -> AppResult<PathBuf> {
         self.blocking(|inner| {
-            let purged = (|| -> AppResult<(usize, usize)> {
+            let purged = (|| -> AppResult<(usize, usize, usize)> {
                 let writer = lock(&inner.writer);
                 let now = now_ms();
                 Ok((
@@ -1569,13 +1570,18 @@ impl App {
                         now - crate::oauth::STALE_CLIENT_MS,
                         now - crate::oauth::UNUSED_CLIENT_MS,
                     )?,
+                    db::purge_answer_tokens(
+                        &writer.conn,
+                        now - crate::answer::ANSWER_PURGE_GRACE_MS,
+                    )?,
                 ))
             })();
             match &purged {
-                Ok((sessions, clients)) => tracing::info!(
+                Ok((sessions, clients, answer_tokens)) => tracing::info!(
                     purged_sessions = sessions,
                     purged_oauth_clients = clients,
-                    "expired sessions and OAuth rows removed"
+                    purged_answer_tokens = answer_tokens,
+                    "expired sessions, OAuth rows and waiting tokens removed"
                 ),
                 Err(e) => tracing::error!(error = %e, "removing expired sessions failed"),
             }

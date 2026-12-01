@@ -27,6 +27,9 @@ use crate::views::CommentView;
 pub const ANSWER_IDLE_MS: i64 = 3 * 60 * 60 * 1000;
 /// A waiting token expires at the latest this long after it was issued.
 pub const ANSWER_MAX_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+/// Expired or revoked waiting tokens are removed by the periodic maintenance
+/// this long afterwards ([`crate::db::purge_answer_tokens`]).
+pub const ANSWER_PURGE_GRACE_MS: i64 = 24 * 60 * 60 * 1000;
 /// Longest wait of one request, short enough for proxies to keep the
 /// connection.
 pub const MAX_WAIT_SECS: u64 = 300;
