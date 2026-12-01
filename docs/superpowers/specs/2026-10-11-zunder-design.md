@@ -84,7 +84,7 @@ offen → in_arbeit → [review] → erledigt
 ```
 
 - `review` gibt es nur in Dev-Projekten (offener PR).
-- `feedback` („Rückfrage“) gibt es nur in Dev-Projekten: Ein Agent wartet auf eine Antwort, Entscheidung oder Freigabe des Menschen. Anders als `blocked` (wartet auf andere Aufgaben, Dienste oder Dritte) liegt der Ball bei mir; das Board hebt die Spalte hervor, die Seitenleiste zählt sie an „Dev“.
+- `feedback` („Rückfrage“) gibt es nur in Dev-Projekten: Ein Agent wartet auf eine Antwort, Entscheidung oder Freigabe des Menschen. Anders als `blocked` (wartet auf andere Aufgaben, Dienste oder Dritte) liegt der Ball bei mir; das Board zeigt sie als markierte Karte in „In Arbeit“ und in der Leiste „Wartet auf dich“, die Seitenleiste zählt sie an „Dev“. Der Agent liefert eine Kurzfassung (`ask_summary`) und kann einen Chat-Link (`session_url`) angeben; ein Warte-Token (`answer_wait`) lässt ihn tokenfrei auf die Antwort warten (siehe [Entwurf](2026-12-01-rueckfrage-leiste-design.md)).
 - Kein separates „archiviert“: Erledigte und verworfene Aufgaben verschwinden nach einigen Tagen aus den Standardansichten, bleiben aber durchsuchbar.
 - Eine Elternaufgabe zeigt den Fortschritt ihrer Unteraufgaben (z. B. 3/5) und folgt ihnen im Status: Beginnt die Arbeit an einer Unteraufgabe, wird eine offene Elternaufgabe „in Arbeit“; ist die letzte Unteraufgabe abgeschlossen (mindestens eine erledigt), wird eine offene oder laufende Elternaufgabe „erledigt“. Blockierte, wartende (Rückfrage), im Review stehende und abgeschlossene Elternaufgaben bleiben, wie sie sind. Wird sie von Hand auf `erledigt` gesetzt, während Unteraufgaben offen sind, gibt es einen Hinweis.
 
@@ -190,7 +190,7 @@ Modi sind Sichten auf dieselben Daten, keine getrennten Apps.
 | **Heute** | Eine Reihenfolge ohne Uhrzeiten und ohne Rot: Eingeplantes, Liegengebliebenes, Fälliges; eine Aufgabe im Fokus (laufende Flamme oder die erste), dazu Erinnerungen von heute. Startbildschirm. Seit 2026-11-23, siehe [Entwurf](2026-11-23-ziele-heute-logbuch-design.md). |
 | **Inbox** | Uneingeordnetes. Pro Aufgabe zuordnen, lose markieren oder verwerfen, jeweils mit einer Taste bzw. einem Wisch. |
 | **Lose** | Bewusst ungeordnete Aufgaben. |
-| **Bereiche → Projekte** | Baum links, Aufgaben rechts. Projekte als Liste, Dev-Projekte standardmäßig als Board (Spalten = Status). Umschaltbar. |
+| **Bereiche → Projekte** | Baum links, Aufgaben rechts. Projekte als Liste, Dev-Projekte standardmäßig als Board (Spalten Offen, In Arbeit, Review, Blockiert, Erledigt; darüber die Leiste „Wartet auf dich“ bei Rückfragen). Umschaltbar. |
 | **Dev** | Board über alle Dev-Projekte mit Reservierungen, Branch und PR. |
 | **Phönix** | Aktuelles Feuer: Feuer-Schritte und Flammen über alle Bereiche, mit „Flamme starten“. |
 | **Ziele** | Aktive Ziele mit dem Input der Woche (Züge, Flammen-Minuten, Leitzahl ruhig daneben). Seit 2026-11-23. |
