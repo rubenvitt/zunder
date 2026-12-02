@@ -86,7 +86,8 @@ Ein dauerhafter API-Token ist dabei ausdrücklich unerwünscht.
     true`) einen neuen Token, solange die Aufgabe in `feedback` ist.
   - Gespeichert nur als Hash in eigener Tabelle `answer_tokens` (id, token_hash, user_id, task_id,
     created_at, expires_at, last_used_at, revoked_at); taucht in keiner Token-Liste der
-    Einstellungen auf.
+    Einstellungen auf. Die periodische Wartung (mit dem Backup) löscht Zeilen, die seit mehr als
+    einem Tag abgelaufen oder entwertet sind.
 - **Endpunkt** `GET /ask/v1/answer?wait=<s>` (Bearer = Warte-Token; Wartezeit höchstens und
   standardmäßig 300 s, damit Proxys die Verbindung nicht kappen): hält die Anfrage über den
   vorhandenen Änderungs-Broadcast (`app.subscribe()`) offen, bis die Aufgabe `feedback` verlässt;
@@ -94,7 +95,10 @@ Ein dauerhafter API-Token ist dabei ausdrücklich unerwünscht.
   `/intake`), weil `/api` nur API-Token und Sitzungen kennt.
   - `200` mit `{ status, answer: [Kommentare des Menschen nach der Frage] }`.
   - `204` bei Ablauf der Wartezeit ohne Änderung.
-  - `410` bei abgelaufenem/verbrauchtem Token oder gelöschter Aufgabe; `401` sonst. Die Meldung
+  - `410` bei abgelaufenem/verbrauchtem Token oder gelöschter Aufgabe, auch mitten im Warten:
+    Nach jedem Aufwachen prüft der Endpunkt (lesend), ob der Token noch aktiv ist; stellt eine
+    neue Rückfrage einen neuen Token aus, weckt der Server die wartenden Anfragen eigens, auch
+    wenn sich an der Aufgabe nichts geändert hat. `401` sonst. Die Meldung
     beim Token nennt den Rückweg: „Warte-Token abgelaufen oder Antwort schon ausgeliefert – Antwort
     mit get_task lesen; einen neuen Token gibt update_task mit status: feedback.“
 - **`command`** ist eine fertige Shell-Schleife (curl), die der Agent im Hintergrund startet und

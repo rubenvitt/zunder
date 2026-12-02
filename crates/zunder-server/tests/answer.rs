@@ -340,6 +340,44 @@ async fn lost_token_is_recovered_with_feedback_again() {
 }
 
 #[tokio::test]
+async fn waiting_request_ends_when_a_new_token_is_issued() {
+    let t = setup().await;
+    let task = t.task("Entwurf").await;
+    let old = token_of(&t.ask(&task).await);
+
+    let pending = spawn_answer(&t.s, &old, 30);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!pending.is_finished(), "the request waits for the answer");
+
+    // Asking again issues a new token and retires the old one: the request
+    // still waiting with it ends instead of hanging on.
+    let r = t
+        .update(json!({"task_id": task, "status": "feedback"}))
+        .await;
+    let fresh = token_of(&r["answer_wait"]);
+    assert_ne!(fresh, old);
+
+    let (status, body) = tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .expect("the old request ends within 5 s")
+        .unwrap();
+    assert_eq!(
+        status,
+        StatusCode::GONE,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        body["error"]["message"],
+        "Warte-Token abgelaufen oder Antwort schon ausgeliefert – Antwort mit get_task lesen; \
+         einen neuen Token gibt update_task mit status: feedback."
+    );
+    // The new token keeps waiting.
+    assert_eq!(t.answer(&fresh, 1).await.status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
 async fn create_task_retry_returns_answer_wait() {
     let t = setup().await;
     let args = json!({"title": "Frage", "status": "feedback", "ask_summary": "Welche Variante?",
