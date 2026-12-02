@@ -91,7 +91,14 @@ Neue optionale Kommentar-Felder:
   Freigabe immer mit `approval` und dem Entwurf als `document.markdown` (nie nur ein lokaler
   Pfad), eigene Entscheidungen einzeln als `decisions`, reine Hinweise als `notes`.
 - `GET /ask/v1/answer` liefert in `answer[]` je Kommentar zusätzlich `answers` (strukturiert), wenn
-  vorhanden; `get_task`/Kommentar-Ansichten zeigen `ask`/`answers` ebenfalls.
+  vorhanden; `get_task`/Kommentar-Ansichten zeigen `ask`/`answers` ebenfalls, den Entwurf einer
+  Freigabe dort aber nur als Länge (`ask.document.markdown_chars` statt `markdown`): Der Agent hat
+  ihn geschrieben, und jede Runde kostete sonst den ganzen Entwurf. Sync und Web bekommen ihn voll.
+- Lesbarer Kommentartext: `question`, `header`, `label`, `description`, Entscheidungen, Hinweise
+  und Titel stehen je auf einer Zeile (Zeilenumbrüche werden zu Leerzeichen), damit kein Umbruch
+  den Fettdruck oder den Listeneintrag bricht; ebenso in der lesbaren Antwort des Web.
+- `410` und Anleitung: Einen neuen Warte-Token gibt `update_task` mit `status: feedback` ohne
+  `questions`/`approval` (sonst entsteht eine zweite Frage).
 
 ### Detail-Panel (Rückfrage)
 
@@ -116,7 +123,15 @@ Ersetzt das bisherige `FeedbackPanel`, wenn der jüngste Frage-Kommentar ein `as
   und markiert. „Eigene Antwort …“ blendet ein Textfeld ein (bei `multi` zusätzlich zur Auswahl).
 - Ein Knopf **Antworten**: schreibt den Antwort-Kommentar (lesbar: „**Backend:** SQLite“ je Zeile,
   plus `answers`) und setzt `in_progress` in einem Push. Aktiv, sobald jede Frage beantwortet ist.
-  ⌘/Strg+Enter löst ihn aus.
+  ⌘/Strg+Enter löst ihn aus; ein bloßes Enter auf einer Option sendet nicht (sonst schickte ein
+  Tastendruck die vorausgewählte Empfehlung), Leertaste und Pfeile wählen wie gewohnt.
+- Ein späterer Kommentar des Agenten ohne `ask` (Nachtrag) verdrängt das Formular nicht: Solange
+  keine Antwort dazwischen liegt, bleibt die strukturierte Frage davor im Panel; der Nachtrag steht
+  unter „Kommentare“.
+- Beantwortet, aber noch nicht zurückgegeben (Zustand „Beantwortet, noch nicht zurückgegeben“):
+  statt des Formulars die Antwort kurz und lesbar, **Zurückgeben** (auf „In Arbeit“) als
+  Hauptknopf und „Erneut antworten“ als leiser Textlink, der das Formular zeigt. Gilt auch für
+  Alt-Rückfragen.
 - „Chat ↗“ wandert als kleiner Link in den Kopf. „Nur kommentieren“ entfällt (dafür gibt es die
   Kommentare darunter); „Ohne Antwort zurückgeben“ bleibt als unauffälliger Textlink.
 - Begründung (`context`) eingeklappt; der lesbare Kommentartext bleibt unter „Kommentare“.
