@@ -108,7 +108,8 @@ fn wait_command(url: &str, token: &str) -> String {
 
 /// The `410` of a used-up or expired token, with the way back.
 const TOKEN_GONE: &str = "Warte-Token abgelaufen oder Antwort schon ausgeliefert – Antwort mit \
-                          get_task lesen; einen neuen Token gibt update_task mit status: feedback.";
+                          get_task lesen; einen neuen Token gibt update_task mit status: feedback \
+                          (ohne questions/approval).";
 
 impl App {
     /// Issues a waiting token for the question of a task; earlier active

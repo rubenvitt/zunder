@@ -279,7 +279,7 @@ const ASK_SUMMARY: &str = "Kurzfassung der offenen Rückfrage, eine Zeile, höch
     <Titel>“ (gekürzt).";
 
 const QUESTIONS: &str = "Strukturierte Rückfrage (nur zusammen mit status: feedback): 1–4 Fragen \
-    mit je 2–6 Antwortmöglichkeiten, eine davon empfohlen. Der Server schreibt daraus im selben \
+    mit je 2–6 Antwortmöglichkeiten, optional eine empfohlen. Der Server schreibt daraus im selben \
     Aufruf den Frage-Kommentar (lesbarer Text plus Struktur, Autor wie bei add_comment), ein \
     add_comment vorher entfällt. Bevorzugen, sobald es greifbare Optionen gibt. Eine eigene \
     Antwort in Worten kann der Mensch immer geben, sie ist keine Option.";
@@ -787,7 +787,8 @@ pub fn definitions() -> Vec<ToolDef> {
             name: "get_task",
             title: "Aufgabe lesen",
             description: "Liefert eine Aufgabe mit allen Feldern, Fortschritt, dem Baum ihrer \
-                Unteraufgaben (subtasks) und ihren Kommentaren (comments, älteste zuerst). \
+                Unteraufgaben (subtasks) und ihren Kommentaren (comments, älteste zuerst; den \
+                Entwurf einer Freigabe nur als Länge, ask.document.markdown_chars). \
                 Adressierung über task_id oder clickup_id.",
             input_schema: object(task_ref(), &[]),
             read_only: true,

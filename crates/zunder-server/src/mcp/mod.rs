@@ -78,7 +78,7 @@ Ergebnisse fest; Zwischenstände gehören als Kommentar an die Aufgabe (add_comm
 Beschreibung. Wartet ein Agent auf eine Antwort des Menschen (Frage, Entscheidung, Freigabe eines \
 Entwurfs), setzt er feedback (Oberfläche: „Rückfrage“). Strukturierte Rückfrage bevorzugen, sobald \
 es greifbare Optionen gibt: update_task (oder create_task) mit status: feedback und questions (1–4 \
-Fragen mit je 2–6 Optionen, eine empfohlen) und optional context (Begründung, Markdown); der Server \
+Fragen mit je 2–6 Optionen, optional eine empfohlen) und optional context (Begründung, Markdown); der Server \
 schreibt den Frage-Kommentar selbst, ask_summary ist dann optional. Entwürfe zur Freigabe immer mit \
 approval und dem Entwurf als document.markdown, nie nur ein lokaler Pfad; eigene Entscheidungen \
 einzeln als decisions, reine Hinweise als notes. Ohne Struktur stellt der Agent die Frage vorher als \
@@ -90,7 +90,7 @@ wieder auf in_progress; strukturierte Antworten stehen am Antwort-Kommentar unte
 (Claude Code: Bash mit run_in_background) und den Zug beenden; endet der Befehl, steht die Antwort \
 in seiner Ausgabe. Nach 2 Std. Abbruch einfach neu starten. Meldet er HTTP 410 (Token abgelaufen \
 oder Antwort schon ausgeliefert), die Antwort mit get_task lesen; einen neuen Token gibt update_task \
-mit status: feedback. \
+mit status: feedback (ohne questions/approval, sonst entsteht eine zweite Frage). \
 blocked bleibt für Warten auf andere Aufgaben, Dienste oder Dritte; review \
 heißt: PR wartet auf Review. Phönix: phoenix markiert Feuer-Schritte und Flammen einer ISO-Woche; \
 start_flame/stop_flame messen Deep-Work-Blöcke (mit Timing, falls angebunden). \

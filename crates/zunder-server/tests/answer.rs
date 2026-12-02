@@ -335,7 +335,7 @@ async fn lost_token_is_recovered_with_feedback_again() {
     assert_eq!(
         message,
         "Warte-Token abgelaufen oder Antwort schon ausgeliefert – Antwort mit get_task lesen; \
-         einen neuen Token gibt update_task mit status: feedback."
+         einen neuen Token gibt update_task mit status: feedback (ohne questions/approval)."
     );
 }
 

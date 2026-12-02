@@ -189,6 +189,9 @@ pub struct CommentView {
     /// Agent or tool that wrote it; `null` = the owner.
     pub author: Option<String>,
     /// Structured question ([`zunder_core::ask::Ask`]), only when present.
+    /// The draft of an approval is shortened to its length
+    /// (`document.markdown_chars`): the agent wrote it and does not need it
+    /// back. Sync clients read the comment entity with the full draft.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask: Option<Value>,
     /// Structured answer ([`zunder_core::ask::Answers`]), only when present.
@@ -222,10 +225,22 @@ impl CommentView {
             updated_at: hlc_time(state.updated_at(EntityKind::Comment, comment.id)),
             body: comment.body,
             author: comment.author,
-            ask: comment.ask,
+            ask: comment.ask.map(without_draft),
             answers: comment.answers,
         }
     }
+}
+
+/// `ask` with `document.markdown` replaced by `document.markdown_chars`
+/// (its length in characters).
+fn without_draft(mut ask: Value) -> Value {
+    if let Some(document) = ask.get_mut("document").and_then(Value::as_object_mut) {
+        if let Some(Value::String(markdown)) = document.remove("markdown") {
+            let chars = markdown.chars().count();
+            document.insert("markdown_chars".to_owned(), Value::from(chars));
+        }
+    }
+    ask
 }
 
 /// Whether a flame runs on the task: started and not ended since.

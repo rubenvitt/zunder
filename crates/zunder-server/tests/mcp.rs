@@ -3319,7 +3319,28 @@ async fn approval_feedback() {
     assert_eq!(all.len(), 1, "{all:?}");
     let c = &all[0];
     assert_eq!(c["ask"]["kind"], "approval");
-    assert_eq!(c["ask"]["document"]["markdown"], draft);
+    // The agent wrote the draft: get_task hands back its length, not the text.
+    assert!(c["ask"]["document"].get("markdown").is_none(), "{c}");
+    assert_eq!(
+        c["ask"]["document"]["markdown_chars"],
+        draft.chars().count()
+    );
+    assert_eq!(
+        c["ask"]["document"]["title"],
+        "ADR-0129 Freigaben je Server"
+    );
+    // Sync clients (the web) still get the whole draft.
+    let snap = s.get("/api/snapshot", Auth::Bearer(BOOTSTRAP)).await.json();
+    let stored = snap["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["entity"] == "comment" && e["entity_id"] == c["id"])
+        .unwrap();
+    assert_eq!(
+        stored["fields"]["ask"]["value"]["document"]["markdown"],
+        draft
+    );
     assert_eq!(
         c["ask"]["decisions"][1]["text"],
         "Update mit mehreren Servern: je Server fragen"
@@ -3496,9 +3517,7 @@ async fn large_document_fits() {
     )
     .await;
     let c = &comments(&s, &t, &task).await[0];
-    assert_eq!(
-        c["ask"]["document"]["markdown"].as_str().unwrap().len(),
-        200_000
-    );
+    assert_eq!(c["ask"]["document"]["markdown_chars"], 200_000);
+    assert!(c["ask"]["document"].get("markdown").is_none(), "{c}");
     assert!(c["body"].as_str().unwrap().len() < 25_000);
 }
