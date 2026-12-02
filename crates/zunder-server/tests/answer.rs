@@ -371,7 +371,7 @@ async fn waiting_request_ends_when_a_new_token_is_issued() {
     assert_eq!(
         body["error"]["message"],
         "Warte-Token abgelaufen oder Antwort schon ausgeliefert – Antwort mit get_task lesen; \
-         einen neuen Token gibt update_task mit status: feedback."
+         einen neuen Token gibt update_task mit status: feedback (ohne questions/approval)."
     );
     // The new token keeps waiting.
     assert_eq!(t.answer(&fresh, 1).await.status, StatusCode::NO_CONTENT);
