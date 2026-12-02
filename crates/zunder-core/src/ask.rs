@@ -323,6 +323,11 @@ mod tests {
     use serde_json::json;
 
     const CID: &str = "c0mment00000000000000001";
+    const FORM: &str = "ein Objekt";
+
+    fn a(n: usize) -> String {
+        "a".repeat(n)
+    }
 
     fn opts(n: usize) -> Value {
         Value::Array(
@@ -332,29 +337,52 @@ mod tests {
         )
     }
 
-    fn q(options: Value) -> Value {
-        json!({"question": "Welches Backend?", "options": options})
+    fn q() -> Value {
+        json!({"question": "Welches Backend?", "options": opts(2)})
     }
 
-    fn ok(v: Value) {
-        assert_eq!(validate_ask(&v), Ok(()), "{v}");
+    /// A question with `key` set to `value`.
+    fn qk(key: &str, value: Value) -> Value {
+        let mut v = q();
+        v[key] = value;
+        v
     }
 
-    fn bad(v: Value) -> String {
-        validate_ask(&v).expect_err(&v.to_string())
+    fn asks(question: Value) -> Value {
+        json!({ "questions": [question] })
     }
 
-    fn approval(extra: Value) -> Value {
+    /// A complete approval with `key` replaced by `value`.
+    fn approval(key: &str, value: Value) -> Value {
         let mut v = json!({
             "kind": "approval",
             "document": {"title": "ADR-0129", "markdown": "# Entwurf"},
             "decisions": [{"text": "a"}, {"text": "b"}, {"text": "c"}, {"text": "d"}],
             "notes": ["HUEL-02 läuft unabhängig."],
         });
-        for (k, val) in extra.as_object().unwrap() {
-            v[k] = val.clone();
-        }
+        v[key] = value;
         v
+    }
+
+    fn doc(key: &str, value: Value) -> Value {
+        let mut d = json!({"title": "T", "markdown": "# M"});
+        d[key] = value;
+        approval("document", d)
+    }
+
+    fn ok(v: Value) {
+        assert_eq!(validate_ask(&v), Ok(()), "{v}");
+    }
+
+    fn rej(v: Value, fragment: &str) {
+        let e = validate_ask(&v).expect_err(&v.to_string());
+        assert!(e.contains(fragment), "{fragment:?} not in {e:?} for {v}");
+    }
+
+    /// Accepted at `max`, rejected at `max + 1` with `fragment`.
+    fn limit(max: usize, fragment: &str, make: impl Fn(String) -> Value) {
+        ok(make(a(max)));
+        rej(make(a(max + 1)), fragment);
     }
 
     #[test]
@@ -364,82 +392,261 @@ mod tests {
             "options": [{"label": "SQLite", "description": "liegt schon im Projekt"}, {"label": "Postgres"}],
             "recommended": 0,
         }], "context": "Begründung"}));
-        ok(approval(json!({})));
-        ok(approval(json!({"questions": [q(opts(2))]})));
-        ok(json!({"questions": vec![q(opts(2)); 4]}));
-        ok(json!({"questions": [q(opts(6))]}));
+        ok(asks(qk("multi", json!(true))));
+        ok(approval("kind", json!("approval")));
+        ok(json!({"questions": [q()], "document": {"title": "T", "url": "https://x.de/a"}}));
+        ok(doc("url", json!("https://x.de/a")));
+        let mut with_questions = approval("questions", json!([q()]));
+        with_questions["notes"] = json!([]);
+        ok(with_questions);
     }
 
     #[test]
-    fn invalid_asks() {
-        assert!(bad(json!({"questions": []})).contains("mindestens eine Frage"));
-        assert!(bad(json!({"questions": vec![q(opts(2)); 5]})).contains("höchstens 4 Fragen"));
-        bad(json!({"questions": [q(opts(1))]}));
-        bad(json!({"questions": [q(opts(7))]}));
-        assert!(
-            bad(json!({"questions": [q(json!([{"label": "A"}, {"label": "A"}]))]}))
-                .contains("doppelt")
+    fn null_where_the_core_allows_it() {
+        ok(asks(qk("header", json!(null))));
+        ok(asks(qk("recommended", json!(null))));
+        ok(json!({"questions": [q()], "context": null, "document": null}));
+        ok(
+            json!({"questions": [{"question": "F?", "options": [{"label": "A", "description": null}, {"label": "B"}]}]}),
         );
-        let mut r = q(opts(2));
-        r["recommended"] = json!(2);
-        bad(json!({"questions": [r]}));
-        bad(json!({"questions": [q(json!([{"label": "a".repeat(61)}, {"label": "B"}]))]}));
-        ok(json!({"questions": [q(json!([{"label": "ä".repeat(60)}, {"label": "B"}]))]}));
-        bad(json!({"kind": "approval", "decisions": []}));
-        bad(approval(json!({"document": {"title": "T"}})));
-        bad(approval(
-            json!({"document": {"title": "T", "url": "ftp://x.de/a"}}),
-        ));
+        ok(doc("url", json!(null)));
         ok(approval(
-            json!({"document": {"title": "T", "url": "https://x.de/a"}}),
+            "document",
+            json!({"title": "T", "url": "https://x.de", "markdown": null}),
         ));
-        bad(approval(
-            json!({"decisions": (0..13).map(|i| json!({"text": format!("{i}")})).collect::<Vec<_>>()}),
-        ));
-        bad(approval(json!({"notes": vec!["a"; 7]})));
-        bad(json!({"kind": "x", "questions": [q(opts(2))]}));
-        bad(json!({"questions": [q(opts(2))], "extra": 1}));
-        bad(json!("text"));
     }
 
-    fn good_answers(v: Value) {
+    #[test]
+    fn null_where_it_is_not_allowed() {
+        rej(json!({"kind": null, "questions": [q()]}), FORM);
+        rej(json!({"questions": null}), FORM);
+        rej(asks(qk("multi", json!(null))), FORM);
+        rej(approval("decisions", json!(null)), FORM);
+        rej(approval("notes", json!(null)), FORM);
+        rej(json!(null), FORM);
+    }
+
+    #[test]
+    fn shape_errors() {
+        rej(json!("text"), FORM);
+        rej(json!({"kind": "x", "questions": [q()]}), FORM);
+        rej(json!({"questions": [q()], "extra": 1}), FORM);
+        rej(asks(qk("extra", json!(1))), FORM);
+        rej(asks(qk("recommended", json!(-1))), FORM);
+    }
+
+    #[test]
+    fn counts() {
+        rej(json!({"questions": []}), "mindestens eine Frage");
+        ok(json!({"questions": vec![q(); 4]}));
+        rej(json!({"questions": vec![q(); 5]}), "höchstens 4 Fragen");
+        ok(asks(json!({"question": "F?", "options": opts(2)})));
+        rej(
+            asks(json!({"question": "F?", "options": opts(1)})),
+            "2 bis 6 Optionen",
+        );
+        ok(asks(json!({"question": "F?", "options": opts(6)})));
+        rej(
+            asks(json!({"question": "F?", "options": opts(7)})),
+            "2 bis 6 Optionen",
+        );
+        let decisions = |n: usize| {
+            json!((0..n)
+                .map(|i| json!({"text": i.to_string()}))
+                .collect::<Vec<_>>())
+        };
+        ok(approval("decisions", decisions(12)));
+        rej(
+            approval("decisions", decisions(13)),
+            "höchstens 12 Entscheidungen",
+        );
+        ok(approval("notes", json!(vec!["a"; 6])));
+        rej(
+            approval("notes", json!(vec!["a"; 7])),
+            "höchstens 6 Hinweise",
+        );
+    }
+
+    #[test]
+    fn character_limits() {
+        limit(300, "eine Frage darf höchstens 300", |s| {
+            asks(qk("question", json!(s)))
+        });
+        limit(24, "„header“ darf höchstens 24", |s| {
+            asks(qk("header", json!(s)))
+        });
+        limit(60, "eine Option darf höchstens 60", |s| {
+            asks(json!({"question": "F?", "options": [{"label": s}, {"label": "B"}]}))
+        });
+        limit(200, "eine Beschreibung darf höchstens 200", |s| {
+            asks(
+                json!({"question": "F?", "options": [{"label": "A", "description": s}, {"label": "B"}]}),
+            )
+        });
+        limit(
+            20_000,
+            "„context“ darf höchstens 20000",
+            |s| json!({"questions": [q()], "context": s}),
+        );
+        limit(120, "Titel des Dokuments darf höchstens 120", |s| {
+            doc("title", json!(s))
+        });
+        limit(200_000, "„markdown“ darf höchstens 200000", |s| {
+            doc("markdown", json!(s))
+        });
+        limit(300, "eine Entscheidung darf höchstens 300", |s| {
+            approval("decisions", json!([{"text": s}]))
+        });
+        limit(300, "ein Hinweis darf höchstens 300", |s| {
+            approval("notes", json!([s]))
+        });
+        // Characters, not bytes.
+        ok(asks(
+            json!({"question": "F?", "options": [{"label": "ä".repeat(60)}, {"label": "B"}]}),
+        ));
+        ok(asks(qk("question", json!("😀".repeat(300)))));
+        rej(
+            asks(qk("question", json!("😀".repeat(301)))),
+            "höchstens 300",
+        );
+    }
+
+    #[test]
+    fn question_rules() {
+        rej(
+            asks(json!({"question": "F?", "options": [{"label": "A"}, {"label": "A"}]})),
+            "doppelt",
+        );
+        rej(
+            asks(qk("question", json!("  "))),
+            "eine Frage darf nicht leer",
+        );
+        ok(asks(qk("recommended", json!(1))));
+        rej(asks(qk("recommended", json!(2))), "„recommended“");
+    }
+
+    #[test]
+    fn approval_rules() {
+        rej(
+            json!({"kind": "approval", "decisions": []}),
+            "braucht ein „document“",
+        );
+        rej(
+            approval("document", json!({"title": "T"})),
+            "„markdown“ oder „url“",
+        );
+        rej(
+            approval("document", json!({"title": "T", "markdown": "  "})),
+            "„markdown“ oder „url“",
+        );
+        rej(doc("url", json!("ftp://x.de/a")), "http(s)-URL");
+        rej(doc("url", json!("/relativ")), "http(s)-URL");
+    }
+
+    fn good(v: Value) {
         assert_eq!(validate_answers(&v), Ok(()), "{v}");
     }
 
-    fn bad_answers(v: Value) -> String {
-        validate_answers(&v).expect_err(&v.to_string())
+    fn rej_a(v: Value, fragment: &str) {
+        let e = validate_answers(&v).expect_err(&v.to_string());
+        assert!(e.contains(fragment), "{fragment:?} not in {e:?} for {v}");
+    }
+
+    fn ans(answers: Value) -> Value {
+        json!({"ask_comment_id": CID, "answers": answers})
+    }
+
+    fn decisions(d: Value) -> Value {
+        json!({"ask_comment_id": CID, "decisions": d})
+    }
+
+    fn limit_a(max: usize, fragment: &str, make: impl Fn(String) -> Value) {
+        good(make(a(max)));
+        rej_a(make(a(max + 1)), fragment);
     }
 
     #[test]
     fn valid_answers() {
-        good_answers(json!({"ask_comment_id": CID, "answers": [{"selected": ["SQLite"]}]}));
-        good_answers(
-            json!({"ask_comment_id": CID, "answers": [{"selected": [], "other": "Etwas anderes"}]}),
+        good(ans(json!([{"selected": ["SQLite"]}])));
+        good(ans(json!([{"selected": [], "other": "Etwas anderes"}])));
+        good(ans(json!([{"selected": ["A", "B"], "other": "und mehr"}])));
+        good(
+            json!({"ask_comment_id": CID, "verdict": "approved", "decisions": [{"ok": true}, {"ok": true}], "note": "Danke"}),
         );
-        good_answers(json!({
-            "ask_comment_id": CID, "verdict": "approved",
-            "decisions": [{"ok": true}, {"ok": true}], "note": "Danke",
-        }));
-        good_answers(json!({
-            "ask_comment_id": CID, "verdict": "changes",
-            "decisions": [{"ok": true}, {"ok": false, "note": "so nicht"}],
-        }));
+        good(
+            json!({"ask_comment_id": CID, "verdict": "changes", "decisions": [{"ok": true}, {"ok": false, "note": "so nicht"}]}),
+        );
+        good(json!({"ask_comment_id": CID}));
+    }
+
+    #[test]
+    fn null_in_answers() {
+        good(ans(json!([{"selected": ["A"], "other": null}])));
+        good(json!({"ask_comment_id": CID, "verdict": null, "note": null}));
+        good(decisions(json!([{"ok": true, "note": null}])));
+        rej_a(ans(json!([{"selected": null, "other": "x"}])), FORM);
+        rej_a(json!({"ask_comment_id": CID, "decisions": null}), FORM);
+        rej_a(json!({"ask_comment_id": CID, "answers": null}), FORM);
+        rej_a(json!({"ask_comment_id": null}), FORM);
+        rej_a(json!(null), FORM);
     }
 
     #[test]
     fn invalid_answers() {
-        bad_answers(json!({"ask_comment_id": "x"}));
-        bad_answers(json!({"ask_comment_id": CID, "answers": [{"selected": []}]}));
-        bad_answers(json!({"ask_comment_id": CID, "answers": [{"selected": [], "other": " "}]}));
-        bad_answers(json!({
-            "ask_comment_id": CID, "verdict": "approved",
-            "decisions": [{"ok": true}, {"ok": false, "note": "nein"}],
-        }));
-        assert!(bad_answers(json!({
-            "ask_comment_id": CID, "verdict": "changes", "decisions": [{"ok": false}],
-        }))
-        .contains("note"));
-        bad_answers(json!({"ask_comment_id": CID, "verdict": "x"}));
-        bad_answers(json!({"ask_comment_id": CID, "answers": [{"other": "a".repeat(2001)}]}));
+        rej_a(json!({"ask_comment_id": "x"}), "Kommentar-ID");
+        rej_a(ans(json!([{"selected": []}])), "„selected“ oder „other“");
+        rej_a(
+            ans(json!([{"selected": [], "other": " "}])),
+            "„selected“ oder „other“",
+        );
+        rej_a(ans(json!([{"selected": ["A"], "extra": 1}])), FORM);
+        rej_a(json!({"ask_comment_id": CID, "verdict": "x"}), FORM);
+        rej_a(json!({"ask_comment_id": CID, "extra": 1}), FORM);
+        rej_a(json!("text"), FORM);
+        rej_a(ans(json!([{"selected": ["A", "A"]}])), "doppelt gewählt");
+        rej_a(
+            json!({"ask_comment_id": CID, "verdict": "approved", "decisions": [{"ok": true}, {"ok": false, "note": "nein"}]}),
+            "„approved“ verlangt",
+        );
+        rej_a(
+            json!({"ask_comment_id": CID, "verdict": "changes", "decisions": [{"ok": false}]}),
+            "braucht eine „note“",
+        );
+        rej_a(
+            decisions(json!([{"ok": false, "note": "  "}])),
+            "braucht eine „note“",
+        );
+    }
+
+    #[test]
+    fn answer_limits() {
+        limit_a(2000, "„other“ darf höchstens 2000", |s| {
+            ans(json!([{"other": s}]))
+        });
+        limit_a(60, "eine gewählte Option darf höchstens 60", |s| {
+            ans(json!([{"selected": [s]}]))
+        });
+        limit_a(2000, "eine „note“ darf höchstens 2000", |s| {
+            decisions(json!([{"ok": false, "note": s}]))
+        });
+        limit_a(
+            2000,
+            "„note“ darf höchstens 2000",
+            |s| json!({"ask_comment_id": CID, "note": s}),
+        );
+        good(ans(json!(vec![json!({"selected": ["A"]}); 4])));
+        rej_a(
+            ans(json!(vec![json!({"selected": ["A"]}); 5])),
+            "höchstens 4 Antworten",
+        );
+        let labels = |n: usize| json!((0..n).map(|i| format!("L{i}")).collect::<Vec<_>>());
+        good(ans(json!([{"selected": labels(6)}])));
+        rej_a(
+            ans(json!([{"selected": labels(7)}])),
+            "höchstens 6 gewählte",
+        );
+        let ds = |n: usize| json!(vec![json!({"ok": true}); n]);
+        good(decisions(ds(12)));
+        rej_a(decisions(ds(13)), "höchstens 12 Entscheidungen");
     }
 }

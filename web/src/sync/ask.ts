@@ -174,7 +174,7 @@ function checkDocument(v: JsonValue): Result<AskDocument> {
 
 function checkAsk(v: JsonValue | undefined): Result<Ask> {
   if (!isObj(v) || !onlyKeys(v, ["kind", "context", "questions", "document", "decisions", "notes"])) return fail(ASK_FORM);
-  const kind = v.kind ?? "questions";
+  const kind = v.kind === undefined ? "questions" : v.kind;
   const context = optText(v, "context");
   const rawQuestions = list(v, "questions");
   const rawDecisions = list(v, "decisions");
@@ -233,7 +233,7 @@ function checkAnswers(v: JsonValue | undefined): Result<Answers> {
   const rawAnswers = list(v, "answers");
   const rawDecisions = list(v, "decisions");
   const note = optText(v, "note");
-  const verdict = v.verdict ?? null;
+  const verdict = v.verdict === undefined ? null : v.verdict;
   if (
     typeof v.ask_comment_id !== "string" ||
     !rawAnswers ||
