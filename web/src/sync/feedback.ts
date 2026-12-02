@@ -4,6 +4,7 @@
 
 import { compareTasks } from "./derived";
 import { compareHlc, hlcWallMs } from "./hlc";
+import type { Ask } from "./ask";
 import type { Comment, Task } from "./types";
 
 /** Entries the bar "Wartet auf dich" shows before it folds the rest behind "n weitere". */
@@ -33,10 +34,16 @@ export function sessionUrlOf(task: Task, parentOf: (t: Task) => Task | undefined
   return null;
 }
 
-/** One line for the bar: the agent's summary, else the question's first line, else "Wartet auf dich". */
+/**
+ * One line for the bar: the agent's summary, else the first structured question, else the
+ * document's title, else the question's first line, else "Wartet auf dich".
+ */
 export function askHeadline(task: Task, comments: readonly Comment[]): string {
   if (task.ask_summary) return task.ask_summary;
   const question = pendingQuestion(comments);
+  const ask = question?.ask;
+  const structured = ask?.questions[0]?.question.trim() || ask?.document?.title.trim();
+  if (structured) return structured;
   const first = question ? cardExcerpt(question.comment.body).split("\n")[0]!.trim() : "";
   return first || "Wartet auf dich";
 }
@@ -55,9 +62,11 @@ export function askAge(statusHlc: string, nowMs: number): string {
 }
 
 export interface Question {
-  /** The agent's latest comment (author set), or the latest comment when no agent wrote one. */
+  /** The agent's latest comment (author set, no `answers`), or the latest comment when there is none. */
   comment: Comment;
-  /** The owner commented after it: answered, the task only waits to be handed back. */
+  /** The structured question of that comment, null for plain text. */
+  ask: Ask | null;
+  /** The owner answered after it (a comment with `answers` or without author): the task only waits to be handed back. */
   answered: boolean;
 }
 
@@ -65,7 +74,8 @@ export interface Question {
 export function pendingQuestion(comments: readonly Comment[]): Question | null {
   let last = -1;
   for (let i = comments.length - 1; i >= 0; i--) {
-    if (comments[i]!.author) {
+    const c = comments[i]!;
+    if (c.author && !c.answers) {
       last = i;
       break;
     }
@@ -73,9 +83,10 @@ export function pendingQuestion(comments: readonly Comment[]): Question | null {
   if (last < 0) {
     // Nobody signed: the latest note is all there is to show.
     const latest = comments[comments.length - 1];
-    return latest ? { comment: latest, answered: false } : null;
+    return latest ? { comment: latest, ask: latest.ask ?? null, answered: false } : null;
   }
-  return { comment: comments[last]!, answered: comments.slice(last + 1).some((c) => !c.author) };
+  const comment = comments[last]!;
+  return { comment, ask: comment.ask ?? null, answered: comments.slice(last + 1).some((c) => !c.author || !!c.answers) };
 }
 
 /** The excerpt for a board card: without blank lines, the card shows three lines at most. */

@@ -9,6 +9,7 @@ import type { EntityKind, ForWhom, JsonValue, Location, ProjectKind, Recurrence,
 import { deleteCascade as cascadeTargets } from "../sync/validate";
 import { newId } from "../sync/ids";
 import { STATUS_LABELS } from "../labels";
+import { validateAnswers, type Answers } from "../sync/ask";
 import { api, data, getEngine, now, taskIndex } from "./store";
 import { expectNextInstance } from "./series";
 import { setDeferRequest, setDetailId, setDropRequest, setSelectedId, toast } from "./ui";
@@ -403,6 +404,20 @@ export function answerFeedback(taskId: string, body: string, handBack = true): b
   if (!task || !body.trim()) return false;
   const ops: Change[] = [{ entity: "comment", id: newId(), fields: { task_id: taskId, body } }];
   if (handBack && task.status === "feedback") ops.push({ entity: "task", id: taskId, fields: { status: "in_progress" } });
+  return apply(ops);
+}
+
+/**
+ * Structured answer to a Rückfrage: the readable `body` and the `answers` as one comment and the
+ * task back to in_progress, in the same push. False when refused or the answers do not hold.
+ */
+export function submitAnswers(taskId: string, askCommentId: string, answers: Answers, body: string): boolean {
+  const task = data.tasks[taskId];
+  if (!task || !body.trim() || answers.ask_comment_id !== askCommentId) return false;
+  const value = answers as unknown as JsonValue;
+  if (validateAnswers(value) !== null) return false;
+  const ops: Change[] = [{ entity: "comment", id: newId(), fields: { task_id: taskId, body, answers: value } }];
+  if (task.status === "feedback") ops.push({ entity: "task", id: taskId, fields: { status: "in_progress" } });
   return apply(ops);
 }
 

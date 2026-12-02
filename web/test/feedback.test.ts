@@ -127,7 +127,36 @@ describe("sessionUrlOf", () => {
   });
 });
 
+describe("pendingQuestion with ask", () => {
+  const askOf = { kind: "questions", context: null, questions: [{ header: null, question: "Welche Datenbank?", options: [], recommended: null, multi: false }], document: null, decisions: [], notes: [] } as never;
+  const answersOf = { ask_comment_id: "x", answers: [], verdict: null, decisions: [], note: null } as never;
+
+  it("takes the younger of two questions and returns its ask", () => {
+    const q = pendingQuestion([comment("a", "claude"), { ...comment("bb", "claude"), ask: askOf }]);
+    expect(q?.comment.id).toBe("bb");
+    expect(q?.ask?.questions[0]!.question).toBe("Welche Datenbank?");
+    expect(q?.answered).toBe(false);
+  });
+
+  it("has no ask for plain questions", () => {
+    expect(pendingQuestion([comment("a", "claude")])?.ask).toBeNull();
+  });
+
+  it("recognises the answer by its answers field, even with an author", () => {
+    const q = pendingQuestion([{ ...comment("a", "claude"), ask: askOf }, { ...comment("bb", "claude"), answers: answersOf }]);
+    expect(q?.comment.id).toBe("a");
+    expect(q?.answered).toBe(true);
+  });
+});
+
 describe("askHeadline", () => {
+  it("falls back to the first structured question, then the document title", () => {
+    const withAsk = { ...comment("a", "claude", "Text"), ask: { kind: "questions", context: null, questions: [{ header: null, question: "Welche Datenbank?", options: [], recommended: null, multi: false }], document: null, decisions: [], notes: [] } } as never;
+    expect(askHeadline(task("t"), [withAsk])).toBe("Welche Datenbank?");
+    const doc = { ...comment("a", "claude", "Text"), ask: { kind: "approval", context: null, questions: [], document: { title: "Entwurf", markdown: "x", url: null }, decisions: [], notes: [] } } as never;
+    expect(askHeadline(task("t"), [doc])).toBe("Entwurf");
+  });
+
   it("prefers the agent's summary", () => {
     expect(askHeadline(task("t", { ask_summary: "Postgres oder SQLite?" }), [comment("a", "claude", "Lange Frage …")])).toBe("Postgres oder SQLite?");
   });
