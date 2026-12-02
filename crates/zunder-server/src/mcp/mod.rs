@@ -76,12 +76,17 @@ Verschieben bleibt. IDs von Bereichen und Projekten liefert list_structure (die 
 Dev-Modus: claim_task reserviert eine Aufgabe mit Ablaufzeit, plan, branch und pr_url halten \
 Ergebnisse fest; Zwischenstände gehören als Kommentar an die Aufgabe (add_comment), nicht in die \
 Beschreibung. Wartet ein Agent auf eine Antwort des Menschen (Frage, Entscheidung, Freigabe eines \
-Entwurfs), setzt er feedback (Oberfläche: „Rückfrage“) und stellt die Frage vorher als Kommentar; der \
-Wechsel nach feedback braucht ask_summary (Kurzfassung, eine Zeile, höchstens 120 Zeichen), \
-sonst lehnt der Server mit ask_summary_missing ab; bei claim_task gibt der Agent session_url \
-an, den Link zu seinem Chat; \
+Entwurfs), setzt er feedback (Oberfläche: „Rückfrage“). Strukturierte Rückfrage bevorzugen, sobald \
+es greifbare Optionen gibt: update_task (oder create_task) mit status: feedback und questions (1–4 \
+Fragen mit je 2–6 Optionen, eine empfohlen) und optional context (Begründung, Markdown); der Server \
+schreibt den Frage-Kommentar selbst, ask_summary ist dann optional. Entwürfe zur Freigabe immer mit \
+approval und dem Entwurf als document.markdown, nie nur ein lokaler Pfad; eigene Entscheidungen \
+einzeln als decisions, reine Hinweise als notes. Ohne Struktur stellt der Agent die Frage vorher als \
+Kommentar, und der Wechsel nach feedback braucht ask_summary (Kurzfassung, eine Zeile, höchstens \
+120 Zeichen), sonst lehnt der Server mit ask_summary_missing ab; bei claim_task gibt der Agent \
+session_url an, den Link zu seinem Chat; \
 die Oberfläche zeigt den letzten Kommentar als Frage. Antwortet der Mensch dort, kommt die Aufgabe \
-wieder auf in_progress. Nach update_task auf feedback answer_wait.command im Hintergrund starten \
+wieder auf in_progress; strukturierte Antworten stehen am Antwort-Kommentar unter answers. Nach update_task auf feedback answer_wait.command im Hintergrund starten \
 (Claude Code: Bash mit run_in_background) und den Zug beenden; endet der Befehl, steht die Antwort \
 in seiner Ausgabe. Nach 2 Std. Abbruch einfach neu starten. Meldet er HTTP 410 (Token abgelaufen \
 oder Antwort schon ausgeliefert), die Antwort mit get_task lesen; einen neuen Token gibt update_task \

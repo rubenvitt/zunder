@@ -240,8 +240,68 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "approval": {
+          "additionalProperties": false,
+          "description": "Freigabe eines Entwurfs (nur zusammen mit status: feedback; statt oder neben questions): document mit title und dem Entwurf selbst als markdown (nie nur ein lokaler Pfad, den der Mensch nicht öffnen kann) und/oder einem erreichbaren http(s)-Link url; eigene Entscheidungen des Agenten einzeln als decisions (der Mensch nickt jede ab oder verlangt eine Änderung), reine Hinweise als notes. Der Server schreibt den Frage-Kommentar wie bei questions; der Entwurf steht nur in der Struktur, nicht im Kommentartext.",
+          "properties": {
+            "decisions": {
+              "description": "Eigene Entscheidungen des Agenten im Entwurf, je eine zum Abnicken.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "text": {
+                    "maxLength": 300,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "object"
+              },
+              "maxItems": 12,
+              "type": "array"
+            },
+            "document": {
+              "additionalProperties": false,
+              "properties": {
+                "markdown": {
+                  "description": "Der Entwurf selbst (Markdown).",
+                  "maxLength": 200000,
+                  "type": "string"
+                },
+                "title": {
+                  "description": "Titel des Entwurfs, z. B. „ADR-0129 Freigaben je Server“.",
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                "url": {
+                  "description": "Erreichbarer http(s)-Link zum Entwurf (statt oder neben markdown).",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title"
+              ],
+              "type": "object"
+            },
+            "notes": {
+              "description": "Reine Hinweise ohne Entscheidung.",
+              "items": {
+                "maxLength": 300,
+                "type": "string"
+              },
+              "maxItems": 6,
+              "type": "array"
+            }
+          },
+          "required": [
+            "document"
+          ],
+          "type": "object"
+        },
         "ask_summary": {
-          "description": "Kurzfassung der offenen Rückfrage, eine Zeile, höchstens 120 Zeichen. Pflicht, wenn status auf feedback wechselt; ersetzt nie die Frage im Kommentar.",
+          "description": "Kurzfassung der offenen Rückfrage, eine Zeile, höchstens 120 Zeichen. Pflicht, wenn status auf feedback wechselt; ersetzt nie die Frage im Kommentar. Mit questions oder approval optional: ohne sie setzt der Server die erste Frage bzw. „Entwurf freigeben: <Titel>“ (gekürzt).",
           "type": "string"
         },
         "blocked_by": {
@@ -261,6 +321,11 @@
           "maxLength": 128,
           "minLength": 1,
           "pattern": "^[A-Za-z0-9_.:-]+$",
+          "type": "string"
+        },
+        "context": {
+          "description": "Begründung und Hintergrund zur strukturierten Rückfrage (Markdown, optional, nur mit questions oder approval). Die Oberfläche zeigt ihn eingeklappt.",
+          "maxLength": 20000,
           "type": "string"
         },
         "day_rank": {
@@ -372,6 +437,65 @@
         "pr_url": {
           "description": "URL des Pull Requests (http/https).",
           "type": "string"
+        },
+        "questions": {
+          "description": "Strukturierte Rückfrage (nur zusammen mit status: feedback): 1–4 Fragen mit je 2–6 Antwortmöglichkeiten, eine davon empfohlen. Der Server schreibt daraus im selben Aufruf den Frage-Kommentar (lesbarer Text plus Struktur, Autor wie bei add_comment), ein add_comment vorher entfällt. Bevorzugen, sobald es greifbare Optionen gibt. Eine eigene Antwort in Worten kann der Mensch immer geben, sie ist keine Option.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "header": {
+                "description": "Kurzer Titel der Frage, z. B. „Backend“ (optional).",
+                "maxLength": 24,
+                "type": "string"
+              },
+              "multi": {
+                "description": "Mehrere Optionen wählbar (Standard false).",
+                "type": "boolean"
+              },
+              "options": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "description": "Was die Wahl bedeutet oder kostet (optional).",
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "label": {
+                      "description": "Die Antwort, kurz; je Frage eindeutig.",
+                      "maxLength": 60,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 6,
+                "minItems": 2,
+                "type": "array"
+              },
+              "question": {
+                "description": "Die Frage, ein Satz.",
+                "maxLength": 300,
+                "type": "string"
+              },
+              "recommended": {
+                "description": "Index der empfohlenen Option (ab 0, optional); die Oberfläche wählt sie vor.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "question",
+              "options"
+            ],
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
         },
         "recurrence": {
           "additionalProperties": false,
@@ -526,8 +650,68 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "approval": {
+          "additionalProperties": false,
+          "description": "Freigabe eines Entwurfs (nur zusammen mit status: feedback; statt oder neben questions): document mit title und dem Entwurf selbst als markdown (nie nur ein lokaler Pfad, den der Mensch nicht öffnen kann) und/oder einem erreichbaren http(s)-Link url; eigene Entscheidungen des Agenten einzeln als decisions (der Mensch nickt jede ab oder verlangt eine Änderung), reine Hinweise als notes. Der Server schreibt den Frage-Kommentar wie bei questions; der Entwurf steht nur in der Struktur, nicht im Kommentartext.",
+          "properties": {
+            "decisions": {
+              "description": "Eigene Entscheidungen des Agenten im Entwurf, je eine zum Abnicken.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "text": {
+                    "maxLength": 300,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "object"
+              },
+              "maxItems": 12,
+              "type": "array"
+            },
+            "document": {
+              "additionalProperties": false,
+              "properties": {
+                "markdown": {
+                  "description": "Der Entwurf selbst (Markdown).",
+                  "maxLength": 200000,
+                  "type": "string"
+                },
+                "title": {
+                  "description": "Titel des Entwurfs, z. B. „ADR-0129 Freigaben je Server“.",
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                "url": {
+                  "description": "Erreichbarer http(s)-Link zum Entwurf (statt oder neben markdown).",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title"
+              ],
+              "type": "object"
+            },
+            "notes": {
+              "description": "Reine Hinweise ohne Entscheidung.",
+              "items": {
+                "maxLength": 300,
+                "type": "string"
+              },
+              "maxItems": 6,
+              "type": "array"
+            }
+          },
+          "required": [
+            "document"
+          ],
+          "type": "object"
+        },
         "ask_summary": {
-          "description": "Kurzfassung der offenen Rückfrage, eine Zeile, höchstens 120 Zeichen. Pflicht, wenn status auf feedback wechselt; ersetzt nie die Frage im Kommentar. null entfernt den Wert.",
+          "description": "Kurzfassung der offenen Rückfrage, eine Zeile, höchstens 120 Zeichen. Pflicht, wenn status auf feedback wechselt; ersetzt nie die Frage im Kommentar. Mit questions oder approval optional: ohne sie setzt der Server die erste Frage bzw. „Entwurf freigeben: <Titel>“ (gekürzt). null entfernt den Wert.",
           "type": [
             "string",
             "null"
@@ -553,6 +737,11 @@
         },
         "clickup_id": {
           "description": "ClickUp-ID einer importierten Aufgabe (statt task_id).",
+          "type": "string"
+        },
+        "context": {
+          "description": "Begründung und Hintergrund zur strukturierten Rückfrage (Markdown, optional, nur mit questions oder approval). Die Oberfläche zeigt ihn eingeklappt.",
+          "maxLength": 20000,
           "type": "string"
         },
         "day_rank": {
@@ -675,6 +864,65 @@
             "string",
             "null"
           ]
+        },
+        "questions": {
+          "description": "Strukturierte Rückfrage (nur zusammen mit status: feedback): 1–4 Fragen mit je 2–6 Antwortmöglichkeiten, eine davon empfohlen. Der Server schreibt daraus im selben Aufruf den Frage-Kommentar (lesbarer Text plus Struktur, Autor wie bei add_comment), ein add_comment vorher entfällt. Bevorzugen, sobald es greifbare Optionen gibt. Eine eigene Antwort in Worten kann der Mensch immer geben, sie ist keine Option.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "header": {
+                "description": "Kurzer Titel der Frage, z. B. „Backend“ (optional).",
+                "maxLength": 24,
+                "type": "string"
+              },
+              "multi": {
+                "description": "Mehrere Optionen wählbar (Standard false).",
+                "type": "boolean"
+              },
+              "options": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "description": "Was die Wahl bedeutet oder kostet (optional).",
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "label": {
+                      "description": "Die Antwort, kurz; je Frage eindeutig.",
+                      "maxLength": 60,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 6,
+                "minItems": 2,
+                "type": "array"
+              },
+              "question": {
+                "description": "Die Frage, ein Satz.",
+                "maxLength": 300,
+                "type": "string"
+              },
+              "recommended": {
+                "description": "Index der empfohlenen Option (ab 0, optional); die Oberfläche wählt sie vor.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "question",
+              "options"
+            ],
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
         },
         "recurrence": {
           "additionalProperties": false,

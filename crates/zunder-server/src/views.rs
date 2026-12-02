@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
+use serde_json::Value;
 use zunder_core::ids::Id;
 use zunder_core::model::{format_date, format_rfc3339};
 use zunder_core::planning;
@@ -187,6 +188,12 @@ pub struct CommentView {
     pub body: String,
     /// Agent or tool that wrote it; `null` = the owner.
     pub author: Option<String>,
+    /// Structured question ([`zunder_core::ask::Ask`]), only when present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<Value>,
+    /// Structured answer ([`zunder_core::ask::Answers`]), only when present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Value>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -215,6 +222,8 @@ impl CommentView {
             updated_at: hlc_time(state.updated_at(EntityKind::Comment, comment.id)),
             body: comment.body,
             author: comment.author,
+            ask: comment.ask,
+            answers: comment.answers,
         }
     }
 }

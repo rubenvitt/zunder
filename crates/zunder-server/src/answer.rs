@@ -55,8 +55,9 @@ pub struct AnswerGrant {
 pub enum AnswerState {
     /// The task is still in `feedback`.
     Waiting,
-    /// The task left `feedback`; `answer` are the owner's comments after the
-    /// last comment of an agent (the question), oldest first.
+    /// The task left `feedback`; `answer` are the comments after the last
+    /// comment of an agent (the question), oldest first. A comment with
+    /// structured `answers` is an answer whoever signed it.
     Done {
         status: TaskStatus,
         answer: Vec<CommentView>,
@@ -70,7 +71,9 @@ pub fn answer_of(state: &State, task_id: Id) -> Option<AnswerState> {
         return Some(AnswerState::Waiting);
     }
     let mut answer = CommentView::of_task(state, task_id);
-    let question = answer.iter().rposition(|c| c.author.is_some());
+    let question = answer
+        .iter()
+        .rposition(|c| c.author.is_some() && c.answers.is_none());
     answer.drain(..question.map_or(0, |i| i + 1));
     Some(AnswerState::Done {
         status: task.status,

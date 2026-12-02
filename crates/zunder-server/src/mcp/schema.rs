@@ -7,6 +7,12 @@
 //! "`task_id` or `clickup_id`" is described in words and checked at runtime.
 
 use serde_json::{json, Map, Value};
+use zunder_core::ask::{
+    MAX_ASK_CONTEXT_CHARS, MAX_ASK_DECISIONS, MAX_ASK_DECISION_CHARS, MAX_ASK_DESCRIPTION_CHARS,
+    MAX_ASK_DOCUMENT_CHARS, MAX_ASK_DOCUMENT_TITLE_CHARS, MAX_ASK_HEADER_CHARS,
+    MAX_ASK_LABEL_CHARS, MAX_ASK_NOTES, MAX_ASK_NOTE_CHARS, MAX_ASK_OPTIONS, MAX_ASK_QUESTIONS,
+    MAX_ASK_QUESTION_CHARS, MIN_ASK_OPTIONS,
+};
 use zunder_core::defer::FREE_DEFERRALS;
 use zunder_core::model::MAX_DEFERRALS;
 use zunder_core::{
@@ -268,7 +274,25 @@ const DAY_RANK: &str = "Reihenfolge innerhalb des geplanten Tages (Text, aufstei
 const SESSION_URL: &str = "Link zum laufenden Chat des Agenten (http/https), z. B. \
     https://claude.ai/code/session_…. Setzen, wenn der Agent eine teilbare Chat-URL hat.";
 const ASK_SUMMARY: &str = "Kurzfassung der offenen Rückfrage, eine Zeile, höchstens 120 Zeichen. \
-    Pflicht, wenn status auf feedback wechselt; ersetzt nie die Frage im Kommentar.";
+    Pflicht, wenn status auf feedback wechselt; ersetzt nie die Frage im Kommentar. Mit questions \
+    oder approval optional: ohne sie setzt der Server die erste Frage bzw. „Entwurf freigeben: \
+    <Titel>“ (gekürzt).";
+
+const QUESTIONS: &str = "Strukturierte Rückfrage (nur zusammen mit status: feedback): 1–4 Fragen \
+    mit je 2–6 Antwortmöglichkeiten, eine davon empfohlen. Der Server schreibt daraus im selben \
+    Aufruf den Frage-Kommentar (lesbarer Text plus Struktur, Autor wie bei add_comment), ein \
+    add_comment vorher entfällt. Bevorzugen, sobald es greifbare Optionen gibt. Eine eigene \
+    Antwort in Worten kann der Mensch immer geben, sie ist keine Option.";
+
+const APPROVAL: &str = "Freigabe eines Entwurfs (nur zusammen mit status: feedback; statt oder \
+    neben questions): document mit title und dem Entwurf selbst als markdown (nie nur ein lokaler \
+    Pfad, den der Mensch nicht öffnen kann) und/oder einem erreichbaren http(s)-Link url; eigene \
+    Entscheidungen des Agenten einzeln als decisions (der Mensch nickt jede ab oder verlangt eine \
+    Änderung), reine Hinweise als notes. Der Server schreibt den Frage-Kommentar wie bei \
+    questions; der Entwurf steht nur in der Struktur, nicht im Kommentartext.";
+
+const CONTEXT: &str = "Begründung und Hintergrund zur strukturierten Rückfrage (Markdown, \
+    optional, nur mit questions oder approval). Die Oberfläche zeigt ihn eingeklappt.";
 
 const WAITING_ON: &str = "Wartet auf (optional): wer gerade die Entscheidung hat, ein Name wie \
     „Anna“ (getrimmt, höchstens 500 Zeichen; leer wie null). Setzen macht eine offene Aufgabe \
@@ -318,6 +342,125 @@ fn client_ref() -> Value {
             dann nicht beachtet; deleted: true, falls sie inzwischen gelöscht ist). Ohne \
             client_ref legt jeder Aufruf eine neue Aufgabe an.",
     })
+}
+
+/// A structured question (`questions`, `approval`, `context`), shared by
+/// create_task and update_task; the server builds the comment field `ask`.
+fn ask_params() -> Vec<(&'static str, Value)> {
+    let option = json!({
+        "type": "object",
+        "properties": {
+            "label": {
+                "type": "string",
+                "maxLength": MAX_ASK_LABEL_CHARS,
+                "description": "Die Antwort, kurz; je Frage eindeutig.",
+            },
+            "description": {
+                "type": "string",
+                "maxLength": MAX_ASK_DESCRIPTION_CHARS,
+                "description": "Was die Wahl bedeutet oder kostet (optional).",
+            },
+        },
+        "required": ["label"],
+        "additionalProperties": false,
+    });
+    let question = json!({
+        "type": "object",
+        "properties": {
+            "header": {
+                "type": "string",
+                "maxLength": MAX_ASK_HEADER_CHARS,
+                "description": "Kurzer Titel der Frage, z. B. „Backend“ (optional).",
+            },
+            "question": {
+                "type": "string",
+                "maxLength": MAX_ASK_QUESTION_CHARS,
+                "description": "Die Frage, ein Satz.",
+            },
+            "options": {
+                "type": "array",
+                "minItems": MIN_ASK_OPTIONS,
+                "maxItems": MAX_ASK_OPTIONS,
+                "items": option,
+            },
+            "recommended": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Index der empfohlenen Option (ab 0, optional); die Oberfläche wählt sie vor.",
+            },
+            "multi": {
+                "type": "boolean",
+                "description": "Mehrere Optionen wählbar (Standard false).",
+            },
+        },
+        "required": ["question", "options"],
+        "additionalProperties": false,
+    });
+    let approval = json!({
+        "type": "object",
+        "description": APPROVAL,
+        "properties": {
+            "document": {
+                "type": "object",
+                "properties": {
+                    "title": {
+                        "type": "string",
+                        "maxLength": MAX_ASK_DOCUMENT_TITLE_CHARS,
+                        "description": "Titel des Entwurfs, z. B. „ADR-0129 Freigaben je Server“.",
+                    },
+                    "markdown": {
+                        "type": "string",
+                        "maxLength": MAX_ASK_DOCUMENT_CHARS,
+                        "description": "Der Entwurf selbst (Markdown).",
+                    },
+                    "url": {
+                        "type": "string",
+                        "description": "Erreichbarer http(s)-Link zum Entwurf (statt oder neben markdown).",
+                    },
+                },
+                "required": ["title"],
+                "additionalProperties": false,
+            },
+            "decisions": {
+                "type": "array",
+                "maxItems": MAX_ASK_DECISIONS,
+                "description": "Eigene Entscheidungen des Agenten im Entwurf, je eine zum Abnicken.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "text": {"type": "string", "maxLength": MAX_ASK_DECISION_CHARS},
+                    },
+                    "required": ["text"],
+                    "additionalProperties": false,
+                },
+            },
+            "notes": {
+                "type": "array",
+                "maxItems": MAX_ASK_NOTES,
+                "description": "Reine Hinweise ohne Entscheidung.",
+                "items": {"type": "string", "maxLength": MAX_ASK_NOTE_CHARS},
+            },
+        },
+        "required": ["document"],
+        "additionalProperties": false,
+    });
+    vec![
+        (
+            "questions",
+            json!({
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_ASK_QUESTIONS,
+                "description": QUESTIONS,
+                "items": question,
+            }),
+        ),
+        ("approval", approval),
+        (
+            "context",
+            json!({"type": "string", "maxLength": MAX_ASK_CONTEXT_CHARS, "description": CONTEXT}),
+        ),
+    ]
 }
 
 /// Settable task fields shared by create_task and update_task.
@@ -671,7 +814,7 @@ pub fn definitions() -> Vec<ToolDef> {
                         ),
                         ("client_ref", client_ref()),
                     ],
-                    task_fields(false),
+                    with(task_fields(false), ask_params()),
                 ),
                 &["title"],
             ),
@@ -697,7 +840,7 @@ pub fn definitions() -> Vec<ToolDef> {
                 with(
                     with(task_ref(), vec![("title", string("Neuer Titel."))]),
                     with(
-                        task_fields(true),
+                        with(task_fields(true), ask_params()),
                         vec![
                             (
                                 "deferrals",

@@ -365,3 +365,84 @@ async fn create_task_retry_returns_answer_wait() {
     assert_eq!(retry["existing"], true, "{retry}");
     assert!(retry.get("answer_wait").is_none(), "{retry}");
 }
+
+/// Asks a structured question on `task`; returns `answer_wait` and the ID
+/// of the question comment.
+async fn ask_structured(t: &Setup, task: &str) -> (Value, Id) {
+    let r = t
+        .update(json!({"task_id": task, "status": "feedback", "questions": [
+            {"question": "Welches Backend?", "options": [{"label": "SQLite"}, {"label": "Postgres"}],
+             "recommended": 0}]}))
+        .await;
+    let got = mcp_ok(&t.s, &t.api, "get_task", json!({"task_id": task})).await;
+    let comments = got["task"]["comments"].as_array().unwrap();
+    let id = Id::parse(comments.last().unwrap()["id"].as_str().unwrap()).unwrap();
+    (r["answer_wait"].clone(), id)
+}
+
+#[tokio::test]
+async fn answers_come_back_structured() {
+    let t = setup().await;
+    let task = t.task("Cache").await;
+    let task_id = Id::parse(&task).unwrap();
+    let (wait, question) = ask_structured(&t, &task).await;
+    let token = token_of(&wait);
+
+    let answers = json!({"ask_comment_id": question.to_string(),
+                         "answers": [{"selected": ["SQLite"]}]});
+    let session = t.s.session().await;
+    let mut clock = client_clock();
+    let r =
+        t.s.push(
+            Auth::Web(&session),
+            &ops(&mut clock, |b| {
+                let id = b.add_comment(task_id, "**Welches Backend?** SQLite", None);
+                b.set_comment(id, "answers", answers.clone());
+                b.set_task(task_id, "status", "in_progress");
+            }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    let r = t.answer(&token, 1).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let body = r.json();
+    let answer = body["answer"].as_array().unwrap();
+    assert_eq!(answer.len(), 1, "{body}");
+    assert_eq!(answer[0]["answers"], answers);
+    assert!(answer[0].get("ask").is_none(), "{body}");
+}
+
+#[tokio::test]
+async fn authored_answers_count_as_answer() {
+    let t = setup().await;
+    let task = t.task("Cache").await;
+    let task_id = Id::parse(&task).unwrap();
+    let (wait, question) = ask_structured(&t, &task).await;
+    let token = token_of(&wait);
+
+    // A client that signs its comments (an app, another agent) answers.
+    let answers = json!({"ask_comment_id": question.to_string(),
+                         "answers": [{"selected": ["Postgres"]}]});
+    let session = t.s.session().await;
+    let mut clock = client_clock();
+    let r =
+        t.s.push(
+            Auth::Web(&session),
+            &ops(&mut clock, |b| {
+                let id = b.add_comment(task_id, "Postgres", Some("zunder-app".into()));
+                b.set_comment(id, "answers", answers.clone());
+                b.set_task(task_id, "status", "in_progress");
+            }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    let r = t.answer(&token, 1).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let body = r.json();
+    let answer = body["answer"].as_array().unwrap();
+    assert_eq!(answer.len(), 1, "{body}");
+    assert_eq!(answer[0]["author"], "zunder-app");
+    assert_eq!(answer[0]["answers"], answers);
+}
