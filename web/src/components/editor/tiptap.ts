@@ -32,6 +32,8 @@ export interface MarkdownEditorOptions {
   taskRefs?: TaskRefs;
   /** Pasted and dropped images; without it they paste as before (browser default). */
   images?: ImageHost;
+  /** False renders the Markdown for reading only (links and mentions still open). */
+  editable?: boolean;
 }
 
 /** Where images go and come from. */
@@ -214,14 +216,19 @@ export function createMarkdownEditor(options: MarkdownEditorOptions): Editor {
       Markdown.configure({ indentation: { style: "space", size: 2 } }),
       ...(options.taskRefs ? [taskMentions(options.taskRefs)] : []),
     ],
+    editable: options.editable !== false,
     editorProps: {
-      attributes: {
-        class: "md-content",
-        role: "textbox",
-        "aria-multiline": "true",
-        "aria-label": options.label,
-        spellcheck: "true",
-      },
+      attributes:
+        options.editable === false
+          ? // TipTap's default role is "textbox": read-only text is a document.
+            { class: "md-content", role: "document", "aria-label": options.label }
+          : {
+              class: "md-content",
+              role: "textbox",
+              "aria-multiline": "true",
+              "aria-label": options.label,
+              spellcheck: "true",
+            },
       handleKeyDown(view, event) {
         syncSelectionFromDOM(view);
         if (event.key === "Escape") {

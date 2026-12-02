@@ -1,13 +1,15 @@
 // Rückfrage (status "feedback"): an agent waits on the owner's answer. The detail opens with the
-// question, a reply that hands the task back in one go and the way to the agent's chat.
+// question, an answer that hands the task back in one go and the way to the agent's chat.
 
-import { createSignal, Show } from "solid-js";
-import { pendingQuestion, plainExcerpt, sessionUrlOf } from "../sync/feedback";
+import { createMemo, createSignal, Show } from "solid-js";
+import { pendingQuestion, plainExcerpt, sessionUrlOf, type Question } from "../sync/feedback";
 import type { Task } from "../sync/types";
 import { hlcLabel, STATUS_LABELS } from "../labels";
-import { answerFeedback, setStatus, shorten } from "../state/actions";
+import { answerFeedback, shorten } from "../state/actions";
 import { commentsOf, data } from "../state/store";
 import { toast } from "../state/ui";
+import { ApprovalForm } from "./ApprovalForm";
+import { AskFoot, AskForm } from "./AskForm";
 import { Icon } from "./Icon";
 import { safeHref } from "./TaskLinks";
 
@@ -23,29 +25,75 @@ export function chatHref(task: Task): string | undefined {
 }
 
 /**
- * Top of the detail while the task waits on the owner: the question, a reply field and the
- * hand-back. "Antworten" writes the comment and in_progress in one push; the full question
- * (Markdown) stays below under Kommentare, one click away. The agent's summary, when it gave one,
- * heads the panel; its chat is one click away when the task (or an ancestor) links it.
+ * Top of the detail while the task waits on the owner. The head says what is asked, by whom and
+ * when, with the agent's chat one click away; below it the form of a structured question or
+ * approval (ask), or for a plain question its text and one reply field. Every answer writes the
+ * comment and in_progress in one push; the full question stays below under Kommentare.
  */
 export function FeedbackPanel(props: { task: Task }) {
+  const question = () => pendingQuestion(commentsOf(props.task.id));
+  // The form belongs to one question: a newer one starts a fresh form.
+  const structured = createMemo(
+    () => {
+      const q = question();
+      return q?.ask ? { id: q.comment.id, ask: q.ask } : null;
+    },
+    null,
+    { equals: (a, b) => a?.id === b?.id },
+  );
+  const approval = () => structured()?.ask.kind === "approval";
+  const state = () =>
+    question()?.answered ? "Beantwortet, noch nicht zurückgegeben" : approval() ? "Wartet auf deine Freigabe" : "Wartet auf deine Antwort";
+  const heading = () => props.task.ask_summary ?? (approval() ? structured()!.ask.document?.title : null) ?? state();
+  return (
+    <section class="ask-panel" classList={{ "ask-panel-approval": approval() }} aria-labelledby={`ask-${props.task.id}`}>
+      <header class="ask-panel-head">
+        <span class="ask-badge" aria-hidden="true">
+          <Icon name={approval() ? "document" : "comment"} size={16} />
+        </span>
+        <div class="ask-panel-titles">
+          <h3 id={`ask-${props.task.id}`}>{heading()}</h3>
+          <Show when={question()} fallback={<span class="muted">Der Agent hat keine Frage hinterlassen. Plan und Beschreibung sagen, worum es geht.</span>}>
+            {(q) => (
+              <span class="muted">
+                {/* Unless the state is the heading, it leads this line. */}
+                <Show when={heading() !== state()}>{state()} · </Show>
+                <span class="ask-author">{asker(q().comment.author)}</span> · {hlcLabel(q().comment.created_hlc)}
+              </span>
+            )}
+          </Show>
+        </div>
+        <Show when={chatHref(props.task)}>
+          {(href) => (
+            <a class="ask-chat-link" href={href()} target="_blank" rel="noopener noreferrer" title="Chat des Agenten in neuem Tab öffnen">
+              Chat ↗
+            </a>
+          )}
+        </Show>
+      </header>
+      <Show when={structured()} keyed fallback={<PlainReply task={props.task} question={question()} />}>
+        {(s) =>
+          s.ask.kind === "approval" ? <ApprovalForm task={props.task} commentId={s.id} ask={s.ask} /> : <AskForm task={props.task} commentId={s.id} ask={s.ask} />
+        }
+      </Show>
+    </section>
+  );
+}
+
+/** A question without `ask`: its text, one reply field and one button. */
+function PlainReply(props: { task: Task; question: Question | null }) {
   const [draft, setDraft] = createSignal("");
   let input: HTMLTextAreaElement | undefined;
-  const question = () => pendingQuestion(commentsOf(props.task.id));
-  const state = () => (question()?.answered ? "Beantwortet, noch nicht zurückgegeben" : "Wartet auf deine Antwort");
-  const reply = (handBack: boolean) => {
+  const reply = () => {
     const body = draft();
     if (!body.trim()) {
       input?.focus();
       return;
     }
-    if (answerFeedback(props.task.id, body, handBack)) {
+    if (answerFeedback(props.task.id, body, true)) {
       setDraft("");
-      toast(handBack ? `Antwort gesendet, „${shorten(props.task.title)}“ → ${STATUS_LABELS.in_progress}` : "Antwort gespeichert, die Rückfrage bleibt offen");
+      toast(`Antwort gesendet, „${shorten(props.task.title)}“ → ${STATUS_LABELS.in_progress}`);
     }
-  };
-  const handBackOnly = () => {
-    if (setStatus(props.task.id, "in_progress")) toast(`„${shorten(props.task.title)}“ → ${STATUS_LABELS.in_progress}`);
   };
   const showFull = (id: string) => {
     const el = document.querySelector<HTMLElement>(`.comment[data-comment-id="${CSS.escape(id)}"]`);
@@ -56,25 +104,8 @@ export function FeedbackPanel(props: { task: Task }) {
     el.classList.add("flash");
   };
   return (
-    <section class="ask-panel" aria-labelledby={`ask-${props.task.id}`}>
-      <header class="ask-panel-head">
-        <span class="ask-badge" aria-hidden="true">
-          <Icon name="comment" size={16} />
-        </span>
-        <div class="ask-panel-titles">
-          <h3 id={`ask-${props.task.id}`}>{props.task.ask_summary ?? state()}</h3>
-          <Show when={question()} fallback={<span class="muted">Der Agent hat keine Frage hinterlassen. Plan und Beschreibung sagen, worum es geht.</span>}>
-            {(q) => (
-              <span class="muted">
-                {/* The summary took the heading: the state moves into this line. */}
-                <Show when={props.task.ask_summary}>{state()} · </Show>
-                <span class="ask-author">{asker(q().comment.author)}</span> · {hlcLabel(q().comment.created_hlc)}
-              </span>
-            )}
-          </Show>
-        </div>
-      </header>
-      <Show when={question()}>
+    <>
+      <Show when={props.question}>
         {(q) => (
           <>
             <blockquote class="ask-question">{plainExcerpt(q().comment.body, 900)}</blockquote>
@@ -88,7 +119,7 @@ export function FeedbackPanel(props: { task: Task }) {
         class="ask-form"
         onSubmit={(e) => {
           e.preventDefault();
-          reply(true);
+          reply();
         }}
       >
         <textarea
@@ -102,34 +133,19 @@ export function FeedbackPanel(props: { task: Task }) {
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
-              reply(true);
+              reply();
             } else if (e.key === "Escape" && draft()) {
               e.stopPropagation();
               setDraft("");
             }
           }}
         />
-        <div class="ask-actions">
-          <button class="btn btn-primary btn-small" type="submit" disabled={!draft().trim()} title="Antwort als Kommentar, Aufgabe zurück auf „In Arbeit“">
-            <Icon name="right" size={14} />
-            Antworten und zurückgeben
+        <AskFoot task={props.task}>
+          <button class="btn btn-primary" type="submit" disabled={!draft().trim()} title="Antwort als Kommentar, Aufgabe zurück auf „In Arbeit“">
+            Antworten
           </button>
-          <button class="btn btn-small" type="button" disabled={!draft().trim()} onClick={() => reply(false)} title="Nur kommentieren, die Rückfrage bleibt offen">
-            Nur kommentieren
-          </button>
-          <span class="spacer" />
-          <Show when={chatHref(props.task)}>
-            {(href) => (
-              <a class="btn btn-small" href={href()} target="_blank" rel="noopener noreferrer" title="Chat des Agenten in neuem Tab öffnen">
-                Im Chat antworten ↗
-              </a>
-            )}
-          </Show>
-          <button class="btn btn-ghost btn-small" type="button" onClick={handBackOnly} title="Ohne Kommentar zurück auf „In Arbeit“, z. B. wenn du schon im Chat geantwortet hast">
-            Ohne Antwort zurückgeben
-          </button>
-        </div>
+        </AskFoot>
       </form>
-    </section>
+    </>
   );
 }

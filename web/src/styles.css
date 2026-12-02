@@ -5654,12 +5654,527 @@ button.jev-chip:focus-visible {
   min-height: 4.2rem;
   background: var(--surface);
 }
+.ask-chat-link {
+  flex: none;
+  margin-left: auto;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  color: var(--accent-fg);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.12s;
+}
+.ask-chat-link:hover {
+  background: var(--accent-soft);
+}
+
+/* The bottom of every Rückfrage: actions on the right, the quiet hand-back on the left. */
+.ask-foot {
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  margin-top: 0.35rem;
+}
 .ask-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
 }
+.ask-handback {
+  /* Left, also when the actions take the whole line above. */
+  margin: 0 auto 0 0;
+  font-size: 0.8rem;
+}
+.ask-handback .link-button {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.2em;
+}
+.ask-handback .link-button:hover {
+  color: var(--accent-fg);
+  text-decoration-color: currentColor;
+}
+
+/* Structured question: one block per question, options as calm rows. */
+.ask-structured {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 0.9rem;
+}
+.ask-q {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.ask-q-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0;
+  margin-bottom: 0.5rem;
+}
+.ask-q-eyebrow {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ask-q-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-fg);
+}
+.ask-q-text {
+  color: var(--text);
+  font-size: 0.97rem;
+  font-weight: 620;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.ask-q-hint {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.ask-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.ask-options-inline {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.ask-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  min-height: 2.5rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  transition:
+    border-color 0.12s,
+    background 0.12s,
+    box-shadow 0.12s;
+}
+.ask-option:hover {
+  border-color: var(--border-strong);
+}
+.ask-option.checked {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent-softer) 70%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.ask-option:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.ask-option input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0.17rem 0 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  cursor: pointer;
+  transition:
+    border-color 0.12s,
+    border-width 0.12s,
+    background 0.12s;
+}
+.ask-option input:focus {
+  outline: none;
+}
+.ask-option input[type="radio"]:checked {
+  border: 5px solid var(--accent-solid);
+}
+.ask-option input[type="checkbox"] {
+  border-radius: 5px;
+}
+.ask-option input[type="checkbox"]:checked {
+  border-color: var(--accent-solid);
+  background: var(--accent-solid);
+}
+.ask-option input[type="checkbox"]:checked::after {
+  content: "";
+  width: 0.28rem;
+  height: 0.55rem;
+  margin-top: -0.12rem;
+  border: solid var(--accent-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.ask-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  min-width: 0;
+}
+.ask-option-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.5rem;
+}
+.ask-option-label {
+  color: var(--text);
+  font-weight: 560;
+  overflow-wrap: anywhere;
+}
+.ask-rec {
+  padding: 0.02rem 0.45rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.ask-option-desc {
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+.ask-own,
+.ask-note-input {
+  margin-top: 0.45rem;
+  min-height: 3.6rem;
+  background: var(--surface);
+}
+.ask-note-input {
+  margin-top: 0;
+}
+
+/* The agent's reasoning, folded; hints small with an info mark. */
+.ask-context > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-2);
+  font-size: 0.84rem;
+  font-weight: 560;
+  cursor: pointer;
+  list-style: none;
+}
+.ask-context > summary::-webkit-details-marker {
+  display: none;
+}
+.ask-context > summary::before {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.15s var(--ease);
+}
+.ask-context[open] > summary::before {
+  transform: rotate(45deg);
+}
+.ask-context > summary:hover {
+  color: var(--accent-fg);
+}
+.ask-context .md-field.readonly {
+  margin: 0.45rem 0 0 0.2rem;
+  border: 0;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0;
+}
+.ask-context-text .md-content {
+  font-size: 0.9rem;
+}
+.ask-context-text .md-content :is(h1, h2, h3) {
+  font-size: 0.95rem;
+}
+.ask-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.ask-notes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+.ask-info {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 0.95rem;
+  height: 0.95rem;
+  margin-top: 0.12rem;
+  border-radius: 50%;
+  background: var(--info-soft);
+  color: var(--info);
+  font: italic 700 0.62rem/1 Georgia, serif;
+}
+
+/* Approval: the draft as a card, then the agent's decisions one by one. */
+.ask-doc {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.6rem 0.3rem 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.ask-doc-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.35rem;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+}
+.ask-doc-open {
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.ask-doc-open:hover {
+  background: var(--surface-2);
+}
+.ask-doc-open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.ask-doc-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+}
+.ask-doc-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ask-doc-eyebrow {
+  color: var(--accent-fg);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ask-doc-title {
+  color: var(--text);
+  font-weight: 620;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ask-doc-link {
+  flex: none;
+  color: var(--text-2);
+  font-size: 0.82rem;
+  font-weight: 560;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ask-doc-link:hover {
+  color: var(--accent-fg);
+}
+.ask-section-title {
+  margin: 0 0 0.45rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ask-decisions {
+  display: flex;
+  flex-direction: column;
+}
+.ask-decision {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  padding: 0.55rem 0.4rem 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  transition:
+    background 0.12s,
+    box-shadow 0.12s;
+}
+.ask-decision + .ask-decision {
+  border-top: 0;
+}
+.ask-decision:first-of-type {
+  border-radius: 10px 10px 0 0;
+}
+.ask-decision:last-of-type {
+  border-radius: 0 0 10px 10px;
+}
+.ask-decision:first-of-type:last-of-type {
+  border-radius: 10px;
+}
+.ask-decision.changing {
+  background: color-mix(in srgb, var(--warning-soft) 45%, var(--surface));
+}
+.ask-decision-text {
+  color: var(--text);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.ask-decision-note {
+  grid-column: 1 / -1;
+  min-height: 3.4rem;
+  margin-right: 0.35rem;
+  background: var(--surface);
+}
+.ask-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.ask-seg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.22rem 0.7rem;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background 0.12s,
+    color 0.12s,
+    box-shadow 0.12s;
+}
+.ask-seg-item .icon {
+  opacity: 0.55;
+}
+.ask-seg-item:hover {
+  color: var(--text);
+}
+.ask-seg-item.checked .icon {
+  opacity: 1;
+}
+.ask-seg-item.ok.checked {
+  background: var(--surface);
+  color: var(--success);
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--border);
+}
+.ask-seg-item.change.checked {
+  background: var(--warning-soft);
+  color: var(--warning);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warning) 35%, transparent);
+}
+.ask-seg-item:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* The draft, read inside Zunder. */
+.modal.doc-reader {
+  /* Paper, not glass: long text reads on a calm, opaque sheet. */
+  background: var(--bg);
+  width: min(780px, 100%);
+  max-height: 86vh;
+  max-height: 86dvh;
+  padding: 0;
+}
+.doc-reader-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.9rem 0.8rem 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+}
+.doc-reader-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.doc-reader-eyebrow {
+  color: var(--accent-fg);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.modal.doc-reader h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.doc-reader-link {
+  color: var(--text-2);
+}
+.doc-reader-body {
+  padding: 1.1rem 1.5rem 1.6rem;
+}
+.doc-reader-text {
+  margin: 0;
+}
+.doc-reader-text .md-host {
+  padding: 0;
+}
+.doc-reader-text .md-content {
+  font-size: 1rem;
+  line-height: 1.7;
+  max-width: 68ch;
+}
+
+/* Read-only Markdown: no hover of an editable field, no text cursor. */
+.md-field.readonly,
+.md-field.readonly:hover,
+.md-field.readonly:focus-within {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.md-field.readonly .md-host {
+  cursor: auto;
+}
+
 .comment.flash {
   animation: comment-flash 1.6s var(--ease);
 }
@@ -5674,12 +6189,52 @@ button.jev-chip:focus-visible {
     animation: none;
   }
 }
-@media (max-width: 520px) {
-  .ask-actions .spacer {
-    display: none;
+@media (max-width: 900px) {
+  .ask-options-inline {
+    flex-direction: column;
+  }
+  .ask-option {
+    min-height: 44px;
+    align-items: center;
+  }
+  .ask-option input {
+    margin-top: 0;
+  }
+  .ask-option:has(.ask-option-desc) input {
+    align-self: flex-start;
+    margin-top: 0.2rem;
+  }
+  .ask-foot {
+    flex-direction: column;
+    align-items: stretch;
   }
   .ask-actions .btn {
     flex: 1 1 auto;
-    justify-content: center;
+    min-height: 2.75rem;
+  }
+  .ask-handback {
+    text-align: center;
+  }
+  .ask-seg-item {
+    padding: 0.45rem 0.75rem;
+  }
+  .ask-doc-main {
+    min-height: 44px;
+  }
+  .backdrop:has(> .doc-reader) {
+    padding: 0;
+  }
+  .modal.doc-reader {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    animation: none;
+  }
+  .doc-reader-head {
+    padding: calc(env(safe-area-inset-top) + 0.6rem) 0.5rem 0.6rem 1rem;
+  }
+  .doc-reader-body {
+    padding: 1rem 1rem calc(env(safe-area-inset-bottom) + 1.5rem);
   }
 }
