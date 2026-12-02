@@ -28,12 +28,19 @@ export function sendAnswers(task: Task, commentId: string, ask: Ask, draft: AskD
   return true;
 }
 
-/** ⌘/Strg+Enter anywhere in the form runs `run` (it checks itself whether it may). */
+/**
+ * ⌘/Strg+Enter anywhere in the form runs `run` (it checks itself whether it may). A plain Enter on
+ * an option does nothing: with the recommendation preselected, the browser's implicit submit would
+ * answer with one keypress. Space and the arrows pick as usual.
+ */
 export function submitShortcut(run: () => void) {
   return (e: KeyboardEvent) => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    if (e.key !== "Enter") return;
+    if (e.metaKey || e.ctrlKey) {
       e.preventDefault();
       run();
+    } else if (e.target instanceof HTMLInputElement && (e.target.type === "radio" || e.target.type === "checkbox")) {
+      e.preventDefault();
     }
   };
 }
@@ -197,14 +204,17 @@ export function AskNotes(props: { notes: string[] }) {
   );
 }
 
+/** Back to „In Arbeit“ without a comment. */
+export function handBackTask(task: Task) {
+  if (setStatus(task.id, "in_progress")) toast(`„${shorten(task.title)}“ → ${STATUS_LABELS.in_progress}`);
+}
+
 /**
  * The bottom of every Rückfrage: the actions (primary first in the DOM, on the right on wide
  * screens) and the quiet way back for an answer given in the chat.
  */
 export function AskFoot(props: { task: Task; children: JSX.Element }) {
-  const handBack = () => {
-    if (setStatus(props.task.id, "in_progress")) toast(`„${shorten(props.task.title)}“ → ${STATUS_LABELS.in_progress}`);
-  };
+  const handBack = () => handBackTask(props.task);
   return (
     <div class="ask-foot">
       <div class="ask-actions">{props.children}</div>

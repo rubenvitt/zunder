@@ -63,6 +63,8 @@ export function buildAnswers(askCommentId: string, ask: Ask, d: AskDraft, verdic
 }
 
 const escape = (s: string) => s.replace(/[\\`*_[\]<>|~]/g, "\\$&");
+/** Escaped on one line: a line break of the agent must not end the bold run or the list entry. */
+const flat = (s: string) => escape(s.trim().split(/\s+/u).join(" "));
 /** Escaped, with continuation lines indented so that they belong to their entry. */
 const text = (s: string) => escape(s).replace(/\r?\n/g, "\n  ");
 
@@ -72,16 +74,16 @@ export function answerMarkdown(ask: Ask, a: Answers): string {
   const lines = ask.questions.map((q, i) => {
     const r = a.answers[i];
     const parts: string[] = [];
-    if (r && r.selected.length > 0) parts.push(r.selected.map(escape).join(", "));
+    if (r && r.selected.length > 0) parts.push(r.selected.map(flat).join(", "));
     if (r && !blank(r.other)) parts.push(text(r.other!.trim()));
-    return `**${escape(q.header ?? q.question)}:** ${parts.join(" — ")}`;
+    return `**${flat(q.header ?? q.question)}:** ${parts.join(" — ")}`;
   });
   if (lines.length > 0) blocks.push(lines.join("\n"));
   if (a.verdict) {
     const head = [a.verdict === "approved" ? "**Freigegeben**" : "**Änderungen angefordert**"];
     ask.decisions.forEach((dec, i) => {
       const r = a.decisions[i];
-      if (r && !r.ok) head.push(`- ${escape(dec.text)} → ${text((r.note ?? "").trim())}`);
+      if (r && !r.ok) head.push(`- ${flat(dec.text)} → ${text((r.note ?? "").trim())}`);
     });
     blocks.push(head.join("\n"));
   }

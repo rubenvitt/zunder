@@ -280,6 +280,46 @@ test("Strukturierte Rückfrage: Empfehlung vorausgewählt, ein Klick antwortet",
   await expect(page.locator(".toast", { hasText: `„Cache ${s}“` })).toBeVisible();
 });
 
+test("Strukturierte Rückfrage: Enter auf einer Option sendet nicht", async ({ page }) => {
+  const ask: Json = { questions: [{ question: "Welcher Port?", options: [{ label: "5432" }, { label: "6543" }, { label: "7000" }], recommended: 1 }] };
+  const { task } = await seedAsk(page, ask);
+  const panel = page.locator(".ask-panel");
+  const port = panel.getByRole("group", { name: /Welcher Port\?/ });
+  const first = port.getByRole("radio", { name: "5432" });
+  await expect(port.getByRole("radio", { name: "6543" })).toBeChecked();
+  await first.focus();
+  // With the recommendation preselected, Enter would answer with one keypress: it does nothing.
+  await first.press("Enter");
+  await expect(first).not.toBeChecked();
+  // Space and the arrows pick as usual.
+  await first.press("Space");
+  await expect(first).toBeChecked();
+  await first.press("ArrowDown");
+  await expect(port.getByRole("radio", { name: "6543" })).toBeChecked();
+  await port.getByRole("radio", { name: "6543" }).press("ArrowDown");
+  await expect(port.getByRole("radio", { name: "7000" })).toBeChecked();
+  await port.getByRole("radio", { name: "7000" }).press("Enter");
+  expect((await entityFields(page, "task", task)).status).toBe("feedback");
+  expect(await storedAnswer(page, task)).toBeNull();
+
+  // ⌘/Strg+Enter still answers, with what the keyboard picked.
+  await port.getByRole("radio", { name: "7000" }).press("Control+Enter");
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  expect((await storedAnswer(page, task))!.answers.answers).toEqual([{ selected: ["7000"], other: null }]);
+});
+
+test("Freigabe: Enter auf einer Entscheidung sendet nicht", async ({ page }) => {
+  const { task } = await seedAsk(page, DRAFT_ASK);
+  const panel = page.locator(".ask-panel");
+  const ok = panel.getByRole("group", { name: /Ablehnung wird gemerkt/ }).getByRole("radio", { name: "passt" });
+  await ok.focus();
+  await ok.press("Enter");
+  await panel.getByRole("button", { name: /Entwurf lesen/ }).focus();
+  await expect(panel.getByRole("button", { name: "Freigeben" })).toBeEnabled();
+  expect((await entityFields(page, "task", task)).status).toBe("feedback");
+  expect(await storedAnswer(page, task)).toBeNull();
+});
+
 test("Strukturierte Rückfrage: eigene Antwort und Mehrfachauswahl", async ({ page }) => {
   const ask: Json = {
     questions: [
@@ -420,6 +460,53 @@ test("Zweite Rückfrage nimmt die jüngste Frage", async ({ page }) => {
   const answer = (await storedAnswer(page, task))!;
   expect(answer.answers.ask_comment_id).toBe(second);
   expect(answer.answers.answers).toEqual([{ selected: ["6543"], other: null }]);
+});
+
+test("Beantwortet, noch nicht zurückgegeben: Antwort lesen, zurückgeben", async ({ page }) => {
+  const { s, seeder, task } = await seedAsk(page, CACHE_ASK);
+  // The owner answered under Kommentare and did not hand back.
+  seeder.raw("comment", newId(), { task_id: task, body: "Nimm **SQLite**,\nmigrieren ist nicht nötig." });
+  await seeder.push(page);
+  const panel = page.locator(".ask-panel");
+  await expect(panel).toContainText("Beantwortet, noch nicht zurückgegeben");
+  // The answer in short, no form with a preselected recommendation.
+  await expect(panel.locator(".ask-answered")).toContainText("Deine Antwort");
+  await expect(panel.locator(".ask-answer")).toHaveText("Nimm SQLite,\nmigrieren ist nicht nötig.");
+  await expect(panel.getByRole("radio")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Antworten", exact: true })).toHaveCount(0);
+  // Handing back is the one primary action, answering again the quiet one.
+  const back = panel.getByRole("button", { name: "Zurückgeben", exact: true });
+  await expect(back).toHaveClass(/btn-primary/);
+  await expect(panel.getByRole("button", { name: "Erneut antworten" })).not.toHaveClass(/btn-primary/);
+  await back.click();
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  expect(await storedAnswer(page, task)).toBeNull();
+  await expect(page.locator(".ask-panel")).toHaveCount(0);
+  await expect(page.locator(".toast", { hasText: `„Cache ${s}“` })).toBeVisible();
+});
+
+test("Beantwortet, noch nicht zurückgegeben: erneut antworten zeigt das Formular", async ({ page }) => {
+  const { seeder, task, comment } = await seedAsk(page, CACHE_ASK);
+  seeder.raw("comment", newId(), { task_id: task, body: "Eher Postgres?" });
+  await seeder.push(page);
+  const panel = page.locator(".ask-panel");
+  await expect(panel.locator(".ask-answer")).toHaveText("Eher Postgres?");
+  await panel.getByRole("button", { name: "Erneut antworten" }).click();
+  // The form as before: the recommendation preselected, the focus on the first option.
+  const first = panel.getByRole("group", { name: /Welches Backend für den Cache\?/ });
+  await expect(first.getByRole("radio", { name: "SQLite" })).toBeChecked();
+  await expect(first.getByRole("radio", { name: "SQLite" })).toBeFocused();
+  await expect(panel.locator(".ask-answered")).toHaveCount(0);
+  await first.getByRole("radio", { name: "Postgres" }).check();
+  await panel.getByRole("group", { name: /Alte Einträge migrieren\?/ }).getByText("Ja", { exact: true }).click();
+  await panel.getByRole("button", { name: "Antworten", exact: true }).click();
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  const answer = (await storedAnswer(page, task))!;
+  expect(answer.answers.ask_comment_id).toBe(comment);
+  expect(answer.answers.answers).toEqual([
+    { selected: ["Postgres"], other: null },
+    { selected: ["Ja"], other: null },
+  ]);
 });
 
 test("Alt-Rückfrage: ein Knopf „Antworten“, Zurückgeben als Textlink", async ({ page }) => {

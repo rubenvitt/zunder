@@ -5644,6 +5644,23 @@ button.jev-chip:focus-visible {
   font-size: 0.8rem;
   margin-left: 0.8rem;
 }
+/* Answered, not handed back yet: the answer in short, then „Zurückgeben“. */
+.ask-answered {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.85rem;
+}
+.ask-answered-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-2);
+}
+.ask-answer {
+  margin: 0;
+  border-left-color: var(--border-strong);
+}
 .ask-form {
   margin-top: 0.7rem;
   display: flex;

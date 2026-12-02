@@ -62,12 +62,18 @@ export function askAge(statusHlc: string, nowMs: number): string {
 }
 
 export interface Question {
-  /** The agent's latest comment (author set, no `answers`), or the latest comment when there is none. */
+  /**
+   * The agent's latest comment (author set, no `answers`), or the latest comment when there is none.
+   * A plain follow-up of the agent does not replace an unanswered structured question before it:
+   * then this is the comment with the `ask`.
+   */
   comment: Comment;
   /** The structured question of that comment, null for plain text. */
   ask: Ask | null;
   /** The owner answered after it (a comment with `answers` or without author): the task only waits to be handed back. */
   answered: boolean;
+  /** That answer (the latest one), null while unanswered. */
+  answer: Comment | null;
 }
 
 /** What the task asks, from its comments (oldest first); null without comments. */
@@ -83,10 +89,21 @@ export function pendingQuestion(comments: readonly Comment[]): Question | null {
   if (last < 0) {
     // Nobody signed: the latest note is all there is to show.
     const latest = comments[comments.length - 1];
-    return latest ? { comment: latest, ask: latest.ask ?? null, answered: false } : null;
+    return latest ? { comment: latest, ask: latest.ask ?? null, answered: false, answer: null } : null;
+  }
+  const isAnswer = (c: Comment) => !c.author || !!c.answers;
+  if (!comments[last]!.ask) {
+    // A plain follow-up (a hint, a correction) keeps the form of the question it follows.
+    for (let i = last - 1; i >= 0 && !isAnswer(comments[i]!); i--) {
+      if (comments[i]!.ask) {
+        last = i;
+        break;
+      }
+    }
   }
   const comment = comments[last]!;
-  return { comment, ask: comment.ask ?? null, answered: comments.slice(last + 1).some((c) => !c.author || !!c.answers) };
+  const answer = comments.slice(last + 1).findLast(isAnswer) ?? null;
+  return { comment, ask: comment.ask ?? null, answered: answer !== null, answer };
 }
 
 /** The excerpt for a board card: without blank lines, the card shows three lines at most. */

@@ -3,13 +3,13 @@
 
 import { createMemo, createSignal, Show } from "solid-js";
 import { pendingQuestion, plainExcerpt, sessionUrlOf, type Question } from "../sync/feedback";
-import type { Task } from "../sync/types";
+import type { Comment, Task } from "../sync/types";
 import { hlcLabel, STATUS_LABELS } from "../labels";
 import { answerFeedback, shorten } from "../state/actions";
 import { commentsOf, data } from "../state/store";
 import { toast } from "../state/ui";
 import { ApprovalForm } from "./ApprovalForm";
-import { AskFoot, AskForm } from "./AskForm";
+import { AskFoot, AskForm, handBackTask } from "./AskForm";
 import { Icon } from "./Icon";
 import { safeHref } from "./TaskLinks";
 
@@ -42,11 +42,22 @@ export function FeedbackPanel(props: { task: Task }) {
     { equals: (a, b) => a?.id === b?.id },
   );
   const approval = () => structured()?.ask.kind === "approval";
+  // Answered but not handed back: the answer and „Zurückgeben“ first; the form only on request.
+  const [againFor, setAgainFor] = createSignal<string | null>(null);
+  const answered = () => {
+    const q = question();
+    return q?.answer && againFor() !== q.comment.id ? q.answer : null;
+  };
+  let section: HTMLElement | undefined;
+  const answerAgain = () => {
+    setAgainFor(question()?.comment.id ?? null);
+    queueMicrotask(() => section?.querySelector<HTMLElement>(".ask-structured input, .ask-form textarea")?.focus());
+  };
   const state = () =>
     question()?.answered ? "Beantwortet, noch nicht zurückgegeben" : approval() ? "Wartet auf deine Freigabe" : "Wartet auf deine Antwort";
   const heading = () => props.task.ask_summary ?? (approval() ? structured()!.ask.document?.title : null) ?? state();
   return (
-    <section class="ask-panel" classList={{ "ask-panel-approval": approval() }} aria-labelledby={`ask-${props.task.id}`}>
+    <section ref={section} class="ask-panel" classList={{ "ask-panel-approval": approval() }} aria-labelledby={`ask-${props.task.id}`}>
       <header class="ask-panel-head">
         <span class="ask-badge" aria-hidden="true">
           <Icon name={approval() ? "document" : "comment"} size={16} />
@@ -71,12 +82,41 @@ export function FeedbackPanel(props: { task: Task }) {
           )}
         </Show>
       </header>
-      <Show when={structured()} keyed fallback={<PlainReply task={props.task} question={question()} />}>
-        {(s) =>
-          s.ask.kind === "approval" ? <ApprovalForm task={props.task} commentId={s.id} ask={s.ask} /> : <AskForm task={props.task} commentId={s.id} ask={s.ask} />
+      <Show
+        when={answered()}
+        fallback={
+          <Show when={structured()} keyed fallback={<PlainReply task={props.task} question={question()} />}>
+            {(s) =>
+              s.ask.kind === "approval" ? <ApprovalForm task={props.task} commentId={s.id} ask={s.ask} /> : <AskForm task={props.task} commentId={s.id} ask={s.ask} />
+            }
+          </Show>
         }
+      >
+        {(answer) => <AnsweredReply task={props.task} answer={answer()} onAgain={answerAgain} />}
       </Show>
     </section>
+  );
+}
+
+/** The answer is there, the task still waits: the answer in short, handing back as the one action. */
+function AnsweredReply(props: { task: Task; answer: Comment; onAgain: () => void }) {
+  return (
+    <div class="ask-answered">
+      <span class="ask-answered-label">{props.answer.author ? `Antwort von ${props.answer.author}` : "Deine Antwort"}</span>
+      <blockquote class="ask-question ask-answer">{plainExcerpt(props.answer.body, 600)}</blockquote>
+      <div class="ask-foot">
+        <div class="ask-actions">
+          <button class="btn btn-primary" type="button" onClick={() => handBackTask(props.task)} title="Aufgabe zurück auf „In Arbeit“">
+            Zurückgeben
+          </button>
+        </div>
+        <p class="ask-handback muted">
+          <button type="button" class="link-button" onClick={() => props.onAgain()}>
+            Erneut antworten
+          </button>
+        </p>
+      </div>
+    </div>
   );
 }
 

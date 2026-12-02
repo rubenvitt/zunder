@@ -179,6 +179,27 @@ describe("answerMarkdown", () => {
     expect(answerMarkdown(a, r)).toBe("**Speicher:** SQLite — aber lokal");
   });
 
+  it("keeps headers, questions, labels and decisions on one line", () => {
+    const a = ask({
+      questions: [
+        question({ header: "Spei\ncher", options: [{ label: "SQ\nLite", description: null }, { label: "Postgres", description: null }] }),
+        question({ header: null, question: "Welche\n\nDatenbank?" }),
+      ],
+      decisions: [{ text: "Name\n\nneu" }],
+    });
+    const r: Answers = {
+      ask_comment_id: ID,
+      answers: [
+        { selected: ["SQ\nLite"], other: null },
+        { selected: ["SQLite"], other: null },
+      ],
+      verdict: "changes",
+      decisions: [{ ok: false, note: "anders" }],
+      note: null,
+    };
+    expect(answerMarkdown(a, r)).toBe("**Spei cher:** SQ Lite\n**Welche Datenbank?:** SQLite\n\n**Änderungen angefordert**\n- Name neu → anders");
+  });
+
   it("writes approvals with changed decisions and the note", () => {
     const a = approval(["Weiter so", "Name *neu*"]);
     const ok: Answers = { ask_comment_id: ID, answers: [], verdict: "approved", decisions: [{ ok: true, note: null }, { ok: true, note: null }], note: null };

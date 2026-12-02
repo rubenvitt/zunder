@@ -38,9 +38,12 @@ describe("pendingQuestion", () => {
   });
 
   it("is answered once the owner wrote after it", () => {
-    const q = pendingQuestion([comment("a", "claude"), comment("b", null)]);
+    const q = pendingQuestion([comment("a", "claude"), comment("b", null), comment("cc", null)]);
     expect(q?.comment.id).toBe("a");
     expect(q?.answered).toBe(true);
+    // The latest answer is the one to show.
+    expect(q?.answer?.id).toBe("cc");
+    expect(pendingQuestion([comment("a", "claude")])?.answer).toBeNull();
   });
 
   it("falls back to the latest note when no agent signed one", () => {
@@ -140,6 +143,20 @@ describe("pendingQuestion with ask", () => {
 
   it("has no ask for plain questions", () => {
     expect(pendingQuestion([comment("a", "claude")])?.ask).toBeNull();
+  });
+
+  it("keeps the form when the agent follows up in plain text", () => {
+    const q = pendingQuestion([{ ...comment("a", "claude"), ask: askOf }, comment("bb", "claude", "Noch ein Gedanke dazu.")]);
+    expect(q?.comment.id).toBe("a");
+    expect(q?.ask?.questions[0]!.question).toBe("Welche Datenbank?");
+    expect(q?.answered).toBe(false);
+  });
+
+  it("does not reach past an answer for an older form", () => {
+    const answered = [{ ...comment("a", "claude"), ask: askOf }, { ...comment("bb", "claude"), answers: answersOf }, comment("ccc", "claude")];
+    expect(pendingQuestion(answered)).toMatchObject({ comment: { id: "ccc" }, ask: null, answered: false });
+    const owner = [{ ...comment("a", "claude"), ask: askOf }, comment("bb", null), comment("ccc", "claude")];
+    expect(pendingQuestion(owner)).toMatchObject({ comment: { id: "ccc" }, ask: null, answered: false });
   });
 
   it("recognises the answer by its answers field, even with an author", () => {
