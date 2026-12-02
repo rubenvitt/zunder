@@ -356,6 +356,8 @@ impl Entity {
             task_id: self.id_value(f::TASK_ID)?,
             body: self.string(f::BODY)?,
             author: self.string(f::AUTHOR),
+            ask: self.value(f::ASK).cloned(),
+            answers: self.value(f::ANSWERS).cloned(),
             deleted: self.is_deleted(),
         })
     }

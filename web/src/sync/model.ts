@@ -4,6 +4,7 @@
 
 import { isDateOnly } from "./dates";
 import type { EntityState } from "./merge";
+import { parseAnswers, parseAsk } from "./ask";
 import { parseRecurrence } from "./recurrence";
 import {
   AREA_STATES,
@@ -226,5 +227,7 @@ export function toComment(e: EntityState): Comment {
     task_id: str(value(e, "task_id")) ?? "",
     body: str(value(e, "body")) ?? "",
     author: str(value(e, "author")),
+    ask: parseAsk(value(e, "ask")),
+    answers: parseAnswers(value(e, "answers")),
   };
 }

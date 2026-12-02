@@ -31,6 +31,8 @@ import {
 } from "./types";
 import { hlcWallMs } from "./hlc";
 import { recurrenceProblem } from "./recurrence";
+import { validateAnswers, validateAsk } from "./ask";
+import { isHttpUrl } from "./url";
 
 /** Rejection codes of the core (contract 2.5). */
 export type RejectCode =
@@ -106,15 +108,7 @@ export function isAbsoluteUrl(v: string): boolean {
   }
 }
 
-/** Absolute http(s) URL with a host. */
-export function isHttpUrl(v: string): boolean {
-  try {
-    const u = new URL(v);
-    return (u.protocol === "http:" || u.protocol === "https:") && u.hostname !== "";
-  } catch {
-    return false;
-  }
-}
+export { isHttpUrl };
 
 /** `owner/name` in GitHub style (core: model::is_valid_repo). */
 export function isValidRepo(s: string): boolean {
@@ -170,6 +164,8 @@ type Shape =
   | "flame_log"
   | "timing_projects"
   | "recurrence"
+  | "ask"
+  | "answers"
   | "repo"
   | "http_url"
   | "project_key"
@@ -228,7 +224,7 @@ const SHAPES: Record<EntityKind, Record<string, Shape>> = {
     ref: "task_ref",
     deleted: "bool",
   },
-  comment: { task_id: "id", body: "body", author: "title", deleted: "bool" },
+  comment: { task_id: "id", body: "body", author: "title", ask: "ask", answers: "answers", deleted: "bool" },
   goal: {
     name: "title",
     emoji: "title",
@@ -273,6 +269,8 @@ const FIELD_LABELS: Record<string, string> = {
   task_id: "Aufgabe",
   body: "Text",
   author: "Autor",
+  ask: "Strukturierte Rückfrage",
+  answers: "Strukturierte Antwort",
   lead_per_week: `Mal pro Woche (ganze Zahl von 1 bis ${MAX_LEAD_PER_WEEK})`,
   starts_on: "Beginn (Datum JJJJ-MM-TT)",
   ends_on: "Ende (Datum JJJJ-MM-TT)",
@@ -349,6 +347,10 @@ function shapeOk(shape: Shape, v: JsonValue): boolean {
       );
     case "recurrence":
       return recurrenceProblem(v) === null;
+    case "ask":
+      return validateAsk(v) === null;
+    case "answers":
+      return validateAnswers(v) === null;
     case "repo":
       return typeof v === "string" && isValidRepo(v);
     case "http_url":
@@ -408,6 +410,10 @@ export function checkField(entity: EntityKind, field: string, value: JsonValue):
   }
   if (shape === "recurrence") {
     const problem = recurrenceProblem(value);
+    return problem === null ? null : { code: "invalid_value", message: problem };
+  }
+  if (shape === "ask" || shape === "answers") {
+    const problem = shape === "ask" ? validateAsk(value) : validateAnswers(value);
     return problem === null ? null : { code: "invalid_value", message: problem };
   }
   if (!shapeOk(shape, value)) return { code: "invalid_value", message: `Ungültiger Wert für ${label(field)}.` };

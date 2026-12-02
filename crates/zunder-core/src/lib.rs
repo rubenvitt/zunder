@@ -5,6 +5,7 @@
 //! - [`hlc`]: hybrid logical clock and its wire format
 //! - [`op`]: field operations (unit of change and sync)
 //! - [`model`]: field names, enums, typed views and value validation
+//! - [`ask`]: structured questions (`ask`) and answers (`answers`) of comments
 //! - [`numbering`]: project keys and task references (`ZUN-42`)
 //! - [`state`]: materialized LWW state with derived data and snapshots
 //! - [`validate`]: push validation with stable rejection codes
@@ -18,6 +19,7 @@
 //!   for whom
 //! - [`planning`]: Heute as one list, input per goal and week, Logbuch
 
+pub mod ask;
 pub mod balance;
 pub mod blocking;
 pub mod builder;
