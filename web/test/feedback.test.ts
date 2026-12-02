@@ -38,9 +38,12 @@ describe("pendingQuestion", () => {
   });
 
   it("is answered once the owner wrote after it", () => {
-    const q = pendingQuestion([comment("a", "claude"), comment("b", null)]);
+    const q = pendingQuestion([comment("a", "claude"), comment("b", null), comment("cc", null)]);
     expect(q?.comment.id).toBe("a");
     expect(q?.answered).toBe(true);
+    // The latest answer is the one to show.
+    expect(q?.answer?.id).toBe("cc");
+    expect(pendingQuestion([comment("a", "claude")])?.answer).toBeNull();
   });
 
   it("falls back to the latest note when no agent signed one", () => {
@@ -127,7 +130,50 @@ describe("sessionUrlOf", () => {
   });
 });
 
+describe("pendingQuestion with ask", () => {
+  const askOf = { kind: "questions", context: null, questions: [{ header: null, question: "Welche Datenbank?", options: [], recommended: null, multi: false }], document: null, decisions: [], notes: [] } as never;
+  const answersOf = { ask_comment_id: "x", answers: [], verdict: null, decisions: [], note: null } as never;
+
+  it("takes the younger of two questions and returns its ask", () => {
+    const q = pendingQuestion([comment("a", "claude"), { ...comment("bb", "claude"), ask: askOf }]);
+    expect(q?.comment.id).toBe("bb");
+    expect(q?.ask?.questions[0]!.question).toBe("Welche Datenbank?");
+    expect(q?.answered).toBe(false);
+  });
+
+  it("has no ask for plain questions", () => {
+    expect(pendingQuestion([comment("a", "claude")])?.ask).toBeNull();
+  });
+
+  it("keeps the form when the agent follows up in plain text", () => {
+    const q = pendingQuestion([{ ...comment("a", "claude"), ask: askOf }, comment("bb", "claude", "Noch ein Gedanke dazu.")]);
+    expect(q?.comment.id).toBe("a");
+    expect(q?.ask?.questions[0]!.question).toBe("Welche Datenbank?");
+    expect(q?.answered).toBe(false);
+  });
+
+  it("does not reach past an answer for an older form", () => {
+    const answered = [{ ...comment("a", "claude"), ask: askOf }, { ...comment("bb", "claude"), answers: answersOf }, comment("ccc", "claude")];
+    expect(pendingQuestion(answered)).toMatchObject({ comment: { id: "ccc" }, ask: null, answered: false });
+    const owner = [{ ...comment("a", "claude"), ask: askOf }, comment("bb", null), comment("ccc", "claude")];
+    expect(pendingQuestion(owner)).toMatchObject({ comment: { id: "ccc" }, ask: null, answered: false });
+  });
+
+  it("recognises the answer by its answers field, even with an author", () => {
+    const q = pendingQuestion([{ ...comment("a", "claude"), ask: askOf }, { ...comment("bb", "claude"), answers: answersOf }]);
+    expect(q?.comment.id).toBe("a");
+    expect(q?.answered).toBe(true);
+  });
+});
+
 describe("askHeadline", () => {
+  it("falls back to the first structured question, then the document title", () => {
+    const withAsk = { ...comment("a", "claude", "Text"), ask: { kind: "questions", context: null, questions: [{ header: null, question: "Welche Datenbank?", options: [], recommended: null, multi: false }], document: null, decisions: [], notes: [] } } as never;
+    expect(askHeadline(task("t"), [withAsk])).toBe("Welche Datenbank?");
+    const doc = { ...comment("a", "claude", "Text"), ask: { kind: "approval", context: null, questions: [], document: { title: "Entwurf", markdown: "x", url: null }, decisions: [], notes: [] } } as never;
+    expect(askHeadline(task("t"), [doc])).toBe("Entwurf");
+  });
+
   it("prefers the agent's summary", () => {
     expect(askHeadline(task("t", { ask_summary: "Postgres oder SQLite?" }), [comment("a", "claude", "Lange Frage …")])).toBe("Postgres oder SQLite?");
   });

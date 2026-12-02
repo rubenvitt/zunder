@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use serde_json::{json, Map, Value};
 use time::Date;
 use uuid::Uuid;
+use zunder_core::ask::{validate_ask, Ask};
 use zunder_core::balance;
 use zunder_core::defer::{self, DeferTarget, FREE_DEFERRALS};
 use zunder_core::hlc::system_time_ms;
@@ -19,8 +20,8 @@ use zunder_core::model::{format_date, format_rfc3339, parse_plain_date, MAX_DEFE
 use zunder_core::planning;
 use zunder_core::search::search;
 use zunder_core::{
-    AreaState, Due, EntityKind, ForWhom, GoalState, IsoWeek, Location, PhoenixRole, ProjectStatus,
-    Recurrence, State, TaskStatus, TaskType, Weight,
+    AreaState, Due, EntityKind, ForWhom, GoalState, IsoWeek, Location, OpBatch, PhoenixRole,
+    ProjectStatus, Recurrence, State, TaskStatus, TaskType, Weight,
 };
 
 use rusqlite::Connection;
@@ -28,6 +29,7 @@ use rusqlite::Connection;
 use super::args::Args;
 use super::schema::{definitions, ToolDef};
 use crate::app::{format_ms, now_ms, App, ServerZone, Source};
+use crate::ask_text::{ask_markdown, default_summary};
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::flame;
@@ -887,6 +889,9 @@ async fn create_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
     let parent = args.task_link("parent_id")?.flatten();
     let mut fields = present(args, TASK_FIELDS, false);
     let asks = enters_feedback(None, &fields);
+    let question = structured_question(args, &fields)?;
+    with_default_summary(&mut fields, question.as_ref());
+    let author = default_author(&source);
     if let Some(ack) = undated_ack_value(args)?.filter(|v| !v.is_null()) {
         fields.push((ft::UNDATED_ACK, ack));
     }
@@ -936,6 +941,9 @@ async fn create_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
                     }
                     for (field, value) in fields {
                         batch.set_task(id, field, value);
+                    }
+                    if let Some(question) = question {
+                        write_question(batch, id, question, author);
                     }
                     Ok((id, false))
                 },
@@ -1077,6 +1085,9 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
     }
     let blockers = args.task_links(ft::BLOCKED_BY)?;
     let force = args.bool("force")?.unwrap_or(false);
+    let question = structured_question(args, &fields)?;
+    with_default_summary(&mut fields, question.as_ref());
+    let author = default_author(&source);
     if fields.is_empty() && blockers.is_none() {
         return Err(invalid("Keine Änderung angegeben."));
     }
@@ -1112,6 +1123,9 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
                         if changes(state, EntityKind::Task, id, field, &value) {
                             batch.set_task(id, field, value);
                         }
+                    }
+                    if let Some(question) = question {
+                        write_question(batch, id, question, author);
                     }
                     Ok((id, watched, asks))
                 },
@@ -1321,6 +1335,115 @@ fn refuse_feedback_without_summary(
     require_ask_summary(fields)
 }
 
+/// A structured question of create_task/update_task: the comment field
+/// `ask` with the readable body and the default summary.
+struct Question {
+    ask: Value,
+    body: String,
+    summary: String,
+}
+
+/// Keys of the `approval` parameter (merged into `ask`).
+const APPROVAL_KEYS: &[&str] = &["document", "decisions", "notes"];
+
+/// The structured question of a call (`questions`, `approval`, `context`;
+/// `null` counts as absent), checked against the sync contract. Only with
+/// `status: feedback` in the same call: a new question, or a new one for a
+/// task that already waits.
+fn structured_question(
+    args: &Args,
+    fields: &[(&'static str, Value)],
+) -> AppResult<Option<Question>> {
+    let questions = args.value("questions");
+    let approval = args.value("approval");
+    let context = args.value("context");
+    if questions.is_none() && approval.is_none() && context.is_none() {
+        return Ok(None);
+    }
+    if status_given(fields) != Some(TaskStatus::Feedback) {
+        return Err(invalid(
+            "questions, approval und context gehen nur zusammen mit status: feedback (die \
+             Rückfrage stellen). Es wurde nichts geändert.",
+        ));
+    }
+    if questions.is_none() && approval.is_none() {
+        return Err(invalid(
+            "„context“ begründet eine strukturierte Rückfrage und braucht questions oder \
+             approval. Es wurde nichts geändert.",
+        ));
+    }
+    let mut ask = Map::new();
+    let kind = if approval.is_some() {
+        "approval"
+    } else {
+        "questions"
+    };
+    ask.insert("kind".into(), kind.into());
+    if let Some(context) = context {
+        ask.insert("context".into(), context.clone());
+    }
+    if let Some(questions) = questions {
+        ask.insert("questions".into(), questions.clone());
+    }
+    if let Some(approval) = approval {
+        let Value::Object(approval) = approval else {
+            return Err(invalid(
+                "„approval“ muss ein Objekt {document, decisions?, notes?} sein.",
+            ));
+        };
+        if let Some(key) = approval
+            .keys()
+            .find(|k| !APPROVAL_KEYS.contains(&k.as_str()))
+        {
+            return Err(invalid(format!(
+                "Unbekannter Schlüssel „{key}“ in „approval“. Erlaubt: {}; Fragen gehören in \
+                 questions, die Begründung in context.",
+                APPROVAL_KEYS.join(", ")
+            )));
+        }
+        ask.extend(approval.clone());
+    }
+    let ask = Value::Object(ask);
+    validate_ask(&ask).map_err(|message| AppError::BadRequest {
+        code: "invalid_value",
+        message,
+    })?;
+    let typed: Ask =
+        serde_json::from_value(ask.clone()).map_err(|e| AppError::Internal(e.into()))?;
+    Ok(Some(Question {
+        body: ask_markdown(&typed),
+        summary: default_summary(&typed),
+        ask,
+    }))
+}
+
+/// With a structured question, a missing (or `null`) `ask_summary` becomes
+/// the default summary; one the agent gives wins.
+fn with_default_summary(fields: &mut Vec<(&'static str, Value)>, question: Option<&Question>) {
+    let Some(question) = question else {
+        return;
+    };
+    if fields
+        .iter()
+        .any(|(k, v)| *k == ft::ASK_SUMMARY && !v.is_null())
+    {
+        return;
+    }
+    take(fields, ft::ASK_SUMMARY);
+    fields.push((ft::ASK_SUMMARY, Value::String(question.summary.clone())));
+}
+
+/// Writes the question comment in the same push as the status change.
+fn write_question(batch: &mut OpBatch<'_>, task: Id, question: Question, author: Option<String>) {
+    let id = zunder_core::ids::new_id();
+    batch.set_comment(id, fc::TASK_ID, task.to_string());
+    batch.set_comment(id, fc::BODY, question.body);
+    if let Some(author) = author {
+        batch.set_comment(id, fc::AUTHOR, author);
+    }
+    batch.set_comment(id, fc::ASK, question.ask);
+}
+
 /// The `ask_summary_missing` refusal unless the call sets a summary.
 fn require_ask_summary(fields: &[(&'static str, Value)]) -> AppResult<()> {
     let given = fields
@@ -1332,8 +1455,9 @@ fn require_ask_summary(fields: &[(&'static str, Value)]) -> AppResult<()> {
     Err(AppError::BadRequest {
         code: "ask_summary_missing",
         message: "Rückfrage braucht eine Kurzfassung (ask_summary, eine Zeile, höchstens 120 \
-                  Zeichen). Die vollständige Frage vorher als Kommentar stellen (add_comment). \
-                  Es wurde nichts geändert."
+                  Zeichen). Die vollständige Frage vorher als Kommentar stellen (add_comment) \
+                  oder strukturiert mit questions bzw. approval im selben Aufruf (dann ist die \
+                  Kurzfassung optional). Es wurde nichts geändert."
             .to_owned(),
     })
 }

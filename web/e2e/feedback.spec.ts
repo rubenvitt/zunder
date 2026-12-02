@@ -1,7 +1,7 @@
 // Rückfrage (status feedback, dev projects): the bar "Wartet auf dich" shows what asks, the detail
 // answers and hands back in one go, Dev counts the open questions; parents follow their subtasks.
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { card, entityFields, newId, openApp, prepare, Seeder, suffix } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
@@ -60,10 +60,10 @@ test("Rückfrage: Leiste zeigt, was wartet, Antworten gibt die Aufgabe zurück",
   await expect(panel.getByRole("heading", { name: "Nach Datum oder nach Rang sortieren?" })).toBeVisible();
   await expect(panel).toContainText("Wartet auf deine Antwort");
   await expect(panel.locator(".ask-question")).toContainText("nach Datum");
-  await expect(panel.getByRole("link", { name: "Im Chat antworten ↗" })).toHaveAttribute("href", rootChat);
+  await expect(panel.getByRole("link", { name: "Chat ↗" })).toHaveAttribute("href", rootChat);
 
   // Answering from the detail writes the comment and hands the task back: it leaves the bar.
-  const send = panel.getByRole("button", { name: "Antworten und zurückgeben" });
+  const send = panel.getByRole("button", { name: "Antworten", exact: true });
   await expect(send).toBeDisabled();
   await panel.getByLabel("Antwort auf die Rückfrage").fill("Nach Datum, neueste zuerst.");
   await send.click();
@@ -106,6 +106,27 @@ test("Leiste „Wartet auf dich“ klappt ab vier Rückfragen zusammen", async (
   await expect(bar.locator(".ask-entry")).toHaveCount(5);
   await bar.getByRole("button", { name: "Weniger" }).click();
   await expect(bar.locator(".ask-entry")).toHaveCount(3);
+});
+
+test("Leiste bleibt bei schmalem Board lesbar", async ({ page }) => {
+  const { seeder, task } = await seedAsk(page, CACHE_ASK, { ask_summary: "Welches Backend für den Cache?" });
+  // Answered: the entry carries "beantwortet" and the age next to the chat link.
+  seeder.raw("comment", newId(), { task_id: task, body: "SQLite." });
+  await seeder.push(page);
+  const entry = page.locator(`.ask-bar .ask-entry[data-task-id="${task}"]`);
+  const text = entry.locator(".ask-entry-text");
+  await expect(entry.locator(".ask-entry-state")).toHaveText("beantwortet");
+  // The detail panel narrows the board: the headline keeps its room, the meta wraps below it.
+  await expect(page.locator(".ask-panel")).toBeVisible();
+  await expect(text).toBeVisible();
+  expect((await text.boundingBox())!.width).toBeGreaterThanOrEqual(100);
+
+  // Wide board: headline and meta on one line, as before.
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ask-panel")).toHaveCount(0);
+  const [line, meta] = [(await text.boundingBox())!, (await entry.locator(".ask-entry-meta").boundingBox())!];
+  expect(Math.abs(meta.y + meta.height / 2 - (line.y + line.height / 2))).toBeLessThan(4);
+  expect(meta.x).toBeGreaterThan(line.x + line.width - 1);
 });
 
 test("Leiste mobil: Einträge untereinander, Chat als Symbolknopf @mobile", async ({ page }) => {
@@ -185,4 +206,370 @@ test("Elternaufgabe folgt ihren Unteraufgaben", async ({ page }) => {
   await expect.poll(async () => (await entityFields(page, "task", first)).status).toBe("done");
   await expect.poll(async () => (await entityFields(page, "task", epic)).status).toBe("done");
   await expect(column("done").locator(".card", { hasText: `Oberaufgabe ${s}` })).toBeVisible();
+});
+
+// ---- Structured questions and approvals ------------------------------------------------
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+
+const CACHE_ASK: Json = {
+  context: "## Warum\n\nDer Cache ist **klein** und liegt neben der Datenbank.",
+  questions: [
+    {
+      header: "Backend",
+      question: "Welches Backend für den Cache?",
+      options: [
+        { label: "SQLite", description: "liegt schon im Projekt" },
+        { label: "Postgres", description: "skaliert, braucht einen Container" },
+      ],
+      recommended: 0,
+    },
+    { header: "Migration", question: "Alte Einträge migrieren?", options: [{ label: "Ja" }, { label: "Nein" }] },
+  ],
+};
+
+const DRAFT_ASK: Json = {
+  kind: "approval",
+  document: { title: "ADR-0129: Freigaben je Server", markdown: "# Freigaben je Server\n\nJeder Server fragt **einzeln** nach.\n\n- Ablehnung wird gemerkt\n- Update fragt je Server", url: "https://example.com/adr-0129" },
+  decisions: [{ text: "Ablehnung wird gemerkt" }, { text: "Update mit mehreren Servern: je Server fragen" }],
+  notes: ["HUEL-02 läuft unabhängig davon schon."],
+};
+
+/** A dev project with one task in feedback whose latest comment asks `ask`; returns the ids. */
+async function seedAsk(page: Page, ask: Json, extra: Record<string, Json> = {}) {
+  const s = suffix();
+  const seeder = new Seeder();
+  const area = seeder.area(`Arbeit ${s}`);
+  const project = seeder.project(`Fragen ${s}`, area, { kind: "dev", repo: "example/app" });
+  const task = seeder.task(`Cache ${s}`, { location: { kind: "project", id: project }, status: "feedback", session_url: "https://claude.ai/code/session_e2e_ask", ...extra });
+  const comment = seeder.raw("comment", newId(), { task_id: task, body: "Zwei Fragen zum Cache, siehe Formular.", author: "claude-code", ask });
+  await seeder.push(page);
+  await openApp(page, `#/bereiche/project/${project}`);
+  await page.locator(`.ask-bar .ask-entry[data-task-id="${task}"] .ask-entry-open`).click();
+  await expect(page.locator(".ask-panel")).toBeVisible();
+  return { s, seeder, project, task, comment };
+}
+
+/** The owner's structured answer to the task (body and `answers`), once it is stored. */
+async function storedAnswer(page: Page, taskId: string): Promise<{ body: string; answers: { [key: string]: Json } } | null> {
+  const res = await page.request.get("/api/snapshot");
+  const snapshot = (await res.json()) as { entities: { entity: string; fields: Record<string, { value: Json }> }[] };
+  for (const e of snapshot.entities) {
+    const f = Object.fromEntries(Object.entries(e.fields).map(([k, v]) => [k, v.value]));
+    if (e.entity === "comment" && f.task_id === taskId && f.answers) return { body: String(f.body), answers: f.answers as { [key: string]: Json } };
+  }
+  return null;
+}
+
+test("Strukturierte Rückfrage: Empfehlung vorausgewählt, ein Klick antwortet", async ({ page }) => {
+  const { s, task, comment } = await seedAsk(page, CACHE_ASK);
+  const panel = page.locator(".ask-panel");
+  await expect(panel.getByRole("link", { name: "Chat ↗" })).toHaveAttribute("href", "https://claude.ai/code/session_e2e_ask");
+  const first = panel.getByRole("group", { name: /Welches Backend für den Cache\?/ });
+  await expect(first).toContainText("1/2");
+  const sqlite = first.getByRole("radio", { name: "SQLite" });
+  await expect(sqlite).toBeChecked();
+  const recommended = first.locator(".ask-option", { has: page.getByRole("radio", { name: "SQLite" }) });
+  await expect(recommended).toContainText("empfohlen");
+  await expect(recommended).toContainText("liegt schon im Projekt");
+  await expect(first.getByRole("radio", { name: "Postgres" })).not.toBeChecked();
+
+  // The agent's reasoning waits folded, rendered like a description.
+  const reasoning = panel.locator("details.ask-context");
+  await expect(reasoning.locator("summary")).toHaveText("Begründung des Agenten");
+  await reasoning.locator("summary").click();
+  await expect(reasoning.locator(".md-content strong")).toHaveText("klein");
+
+  // One primary action, active once every question has an answer.
+  const send = panel.getByRole("button", { name: "Antworten", exact: true });
+  await expect(send).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "Nur kommentieren" })).toHaveCount(0);
+  await panel.getByRole("group", { name: /Alte Einträge migrieren\?/ }).getByText("Nein", { exact: true }).click();
+  await expect(send).toBeEnabled();
+  await send.click();
+
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  const answer = (await storedAnswer(page, task))!;
+  expect(answer.answers.ask_comment_id).toBe(comment);
+  expect(answer.answers.answers).toEqual([
+    { selected: ["SQLite"], other: null },
+    { selected: ["Nein"], other: null },
+  ]);
+  expect(answer.body).toContain("**Backend:** SQLite");
+  await expect(page.locator(".ask-panel")).toHaveCount(0);
+  await expect(page.locator(".comment", { hasText: "Backend: SQLite" })).toBeVisible();
+  await expect(page.locator(".toast", { hasText: `„Cache ${s}“` })).toBeVisible();
+});
+
+test("Strukturierte Rückfrage: Enter auf einer Option sendet nicht", async ({ page }) => {
+  const ask: Json = { questions: [{ question: "Welcher Port?", options: [{ label: "5432" }, { label: "6543" }, { label: "7000" }], recommended: 1 }] };
+  const { task } = await seedAsk(page, ask);
+  const panel = page.locator(".ask-panel");
+  const port = panel.getByRole("group", { name: /Welcher Port\?/ });
+  const first = port.getByRole("radio", { name: "5432" });
+  await expect(port.getByRole("radio", { name: "6543" })).toBeChecked();
+  await first.focus();
+  // With the recommendation preselected, Enter would answer with one keypress: it does nothing.
+  await first.press("Enter");
+  await expect(first).not.toBeChecked();
+  // Space and the arrows pick as usual.
+  await first.press("Space");
+  await expect(first).toBeChecked();
+  await first.press("ArrowDown");
+  await expect(port.getByRole("radio", { name: "6543" })).toBeChecked();
+  await port.getByRole("radio", { name: "6543" }).press("ArrowDown");
+  await expect(port.getByRole("radio", { name: "7000" })).toBeChecked();
+  await port.getByRole("radio", { name: "7000" }).press("Enter");
+  expect((await entityFields(page, "task", task)).status).toBe("feedback");
+  expect(await storedAnswer(page, task)).toBeNull();
+
+  // ⌘/Strg+Enter still answers, with what the keyboard picked.
+  await port.getByRole("radio", { name: "7000" }).press("Control+Enter");
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  expect((await storedAnswer(page, task))!.answers.answers).toEqual([{ selected: ["7000"], other: null }]);
+});
+
+test("Freigabe: Enter auf einer Entscheidung sendet nicht", async ({ page }) => {
+  const { task } = await seedAsk(page, DRAFT_ASK);
+  const panel = page.locator(".ask-panel");
+  const ok = panel.getByRole("group", { name: /Ablehnung wird gemerkt/ }).getByRole("radio", { name: "passt" });
+  await ok.focus();
+  await ok.press("Enter");
+  await panel.getByRole("button", { name: /Entwurf lesen/ }).focus();
+  await expect(panel.getByRole("button", { name: "Freigeben" })).toBeEnabled();
+  expect((await entityFields(page, "task", task)).status).toBe("feedback");
+  expect(await storedAnswer(page, task)).toBeNull();
+});
+
+test("Strukturierte Rückfrage: eigene Antwort und Mehrfachauswahl", async ({ page }) => {
+  const ask: Json = {
+    questions: [
+      { question: "Welche Ziele bauen?", options: [{ label: "Linux" }, { label: "macOS" }, { label: "Windows" }], multi: true },
+      { question: "Wie heißt der Kanal?", options: [{ label: "stable" }, { label: "beta" }] },
+    ],
+  };
+  const { task } = await seedAsk(page, ask);
+  const panel = page.locator(".ask-panel");
+  const targets = panel.getByRole("group", { name: /Welche Ziele bauen\?/ });
+  await expect(targets.getByRole("checkbox")).toHaveCount(4);
+  await targets.getByRole("checkbox", { name: "Linux" }).check();
+  await targets.getByRole("checkbox", { name: "Windows" }).check();
+
+  // "Eigene Antwort" shows a text field; for a single choice it replaces the options.
+  const channel = panel.getByRole("group", { name: /Wie heißt der Kanal\?/ });
+  const own = channel.getByLabel("Eigene Antwort zu Frage 2");
+  await expect(own).toHaveCount(0);
+  await channel.getByRole("radio", { name: "Eigene Antwort …" }).check();
+  await expect(own).toBeVisible();
+  await expect(own).toBeFocused();
+  const send = panel.getByRole("button", { name: "Antworten", exact: true });
+  await expect(send).toBeDisabled();
+  await own.fill("nightly");
+  await expect(send).toBeEnabled();
+  // ⌘/Strg+Enter answers.
+  await own.press("Control+Enter");
+
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  const answer = (await storedAnswer(page, task))!;
+  expect(answer.answers.answers).toEqual([
+    { selected: ["Linux", "Windows"], other: null },
+    { selected: [], other: "nightly" },
+  ]);
+});
+
+test("Freigabe: Entwurf lesen und freigeben", async ({ page }) => {
+  const { task, comment } = await seedAsk(page, DRAFT_ASK, { ask_summary: "Freigaben je Server (HUEL-03)" });
+  const panel = page.locator(".ask-panel");
+  await expect(panel.getByRole("heading", { name: "Freigaben je Server (HUEL-03)" })).toBeVisible();
+  await expect(panel.locator(".ask-note")).toHaveText("HUEL-02 läuft unabhängig davon schon.");
+
+  // The draft opens inside Zunder, rendered; its link is one click away.
+  await panel.getByRole("button", { name: /Entwurf lesen/ }).click();
+  const reader = page.getByRole("dialog", { name: "ADR-0129: Freigaben je Server" });
+  await expect(reader.locator(".md-content h1")).toHaveText("Freigaben je Server");
+  await expect(reader.locator(".md-content strong")).toHaveText("einzeln");
+  await expect(reader.locator('[contenteditable="true"]')).toHaveCount(0);
+  await expect(reader.getByRole("textbox")).toHaveCount(0);
+  await expect(reader.getByRole("link", { name: "öffnen ↗" })).toHaveAttribute("href", "https://example.com/adr-0129");
+  await reader.getByRole("button", { name: "Schließen" }).click();
+  await expect(reader).toHaveCount(0);
+
+  // Every decision starts on "passt": approving needs one click.
+  const decisions = panel.getByRole("group", { name: /Ablehnung wird gemerkt|je Server fragen/ });
+  await expect(decisions).toHaveCount(2);
+  for (const d of await decisions.all()) await expect(d.getByRole("radio", { name: "passt" })).toBeChecked();
+  await panel.getByRole("button", { name: "Freigeben" }).click();
+
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  const answer = (await storedAnswer(page, task))!;
+  expect(answer.answers.ask_comment_id).toBe(comment);
+  expect(answer.answers.verdict).toBe("approved");
+  expect(answer.answers.decisions).toEqual([
+    { ok: true, note: null },
+    { ok: true, note: null },
+  ]);
+  expect(answer.body).toContain("**Freigegeben**");
+});
+
+test("Freigabe: Änderung anfordern", async ({ page }) => {
+  const { task } = await seedAsk(page, DRAFT_ASK);
+  const panel = page.locator(".ask-panel");
+  // Without a summary, the draft's title heads the panel.
+  await expect(panel.getByRole("heading", { name: "ADR-0129: Freigaben je Server" })).toBeVisible();
+  const approve = panel.getByRole("button", { name: "Freigeben" });
+  const changes = panel.getByRole("button", { name: "Änderungen anfordern" });
+  await expect(approve).toBeEnabled();
+
+  const second = panel.getByRole("group", { name: /je Server fragen/ });
+  await second.getByText("ändern", { exact: true }).click();
+  await expect(approve).toBeDisabled();
+  // The note is required for a decision to change.
+  const note = second.getByLabel("Was soll anders sein?");
+  await expect(note).toBeFocused();
+  await expect(changes).toBeDisabled();
+  await note.fill("Nur einmal fragen, dann merken.");
+  await expect(changes).toBeEnabled();
+  await changes.click();
+
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  const answer = (await storedAnswer(page, task))!;
+  expect(answer.answers.verdict).toBe("changes");
+  expect(answer.answers.decisions).toEqual([
+    { ok: true, note: null },
+    { ok: false, note: "Nur einmal fragen, dann merken." },
+  ]);
+  expect(answer.body).toContain("**Änderungen angefordert**");
+});
+
+test("Freigabe: Änderungen anfordern ohne Einzel-Entscheidung braucht eine Anmerkung", async ({ page }) => {
+  const { task } = await seedAsk(page, { kind: "approval", document: { title: "Entwurf Release", url: "https://example.com/release" } });
+  const panel = page.locator(".ask-panel");
+  // Only a link: the reader has nothing to show.
+  await expect(panel.getByRole("button", { name: /Entwurf lesen/ })).toHaveCount(0);
+  await expect(panel.getByRole("link", { name: /öffnen ↗/ })).toHaveAttribute("href", "https://example.com/release");
+  const changes = panel.getByRole("button", { name: "Änderungen anfordern" });
+  await changes.click();
+  const note = panel.getByLabel("Anmerkung");
+  await expect(note).toBeFocused();
+  await expect(changes).toBeDisabled();
+  await note.fill("Bitte noch die Changelog-Zeile.");
+  await changes.click();
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  const answer = (await storedAnswer(page, task))!;
+  expect(answer.answers.verdict).toBe("changes");
+  expect(answer.answers.note).toBe("Bitte noch die Changelog-Zeile.");
+});
+
+test("Zweite Rückfrage nimmt die jüngste Frage", async ({ page }) => {
+  const { seeder, task } = await seedAsk(page, CACHE_ASK);
+  const panel = page.locator(".ask-panel");
+  await panel.getByRole("radio", { name: "Postgres" }).check();
+  // The agent asks again while the panel is open: the form follows the newest question, fresh.
+  const second = seeder.raw("comment", newId(), {
+    task_id: task,
+    body: "Noch eine Frage.",
+    author: "claude-code",
+    ask: { questions: [{ question: "Welcher Port?", options: [{ label: "5432" }, { label: "6543" }], recommended: 1 }] },
+  });
+  await seeder.push(page);
+  await expect(panel.getByRole("group", { name: /Welcher Port\?/ })).toBeVisible();
+  await expect(panel.getByRole("group", { name: /Welches Backend/ })).toHaveCount(0);
+  // A single question needs no counter.
+  await expect(panel).not.toContainText("1/1");
+  await panel.getByRole("button", { name: "Antworten", exact: true }).click();
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  const answer = (await storedAnswer(page, task))!;
+  expect(answer.answers.ask_comment_id).toBe(second);
+  expect(answer.answers.answers).toEqual([{ selected: ["6543"], other: null }]);
+});
+
+test("Beantwortet, noch nicht zurückgegeben: Antwort lesen, zurückgeben", async ({ page }) => {
+  const { s, seeder, task } = await seedAsk(page, CACHE_ASK);
+  // The owner answered under Kommentare and did not hand back.
+  seeder.raw("comment", newId(), { task_id: task, body: "Nimm **SQLite**,\nmigrieren ist nicht nötig." });
+  await seeder.push(page);
+  const panel = page.locator(".ask-panel");
+  await expect(panel).toContainText("Beantwortet, noch nicht zurückgegeben");
+  // The answer in short, no form with a preselected recommendation.
+  await expect(panel.locator(".ask-answered")).toContainText("Deine Antwort");
+  await expect(panel.locator(".ask-answer")).toHaveText("Nimm SQLite,\nmigrieren ist nicht nötig.");
+  await expect(panel.getByRole("radio")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Antworten", exact: true })).toHaveCount(0);
+  // Handing back is the one primary action, answering again the quiet one.
+  const back = panel.getByRole("button", { name: "Zurückgeben", exact: true });
+  await expect(back).toHaveClass(/btn-primary/);
+  await expect(panel.getByRole("button", { name: "Erneut antworten" })).not.toHaveClass(/btn-primary/);
+  await back.click();
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  expect(await storedAnswer(page, task)).toBeNull();
+  await expect(page.locator(".ask-panel")).toHaveCount(0);
+  await expect(page.locator(".toast", { hasText: `„Cache ${s}“` })).toBeVisible();
+});
+
+test("Beantwortet, noch nicht zurückgegeben: erneut antworten zeigt das Formular", async ({ page }) => {
+  const { seeder, task, comment } = await seedAsk(page, CACHE_ASK);
+  seeder.raw("comment", newId(), { task_id: task, body: "Eher Postgres?" });
+  await seeder.push(page);
+  const panel = page.locator(".ask-panel");
+  await expect(panel.locator(".ask-answer")).toHaveText("Eher Postgres?");
+  await panel.getByRole("button", { name: "Erneut antworten" }).click();
+  // The form as before: the recommendation preselected, the focus on the first option.
+  const first = panel.getByRole("group", { name: /Welches Backend für den Cache\?/ });
+  await expect(first.getByRole("radio", { name: "SQLite" })).toBeChecked();
+  await expect(first.getByRole("radio", { name: "SQLite" })).toBeFocused();
+  await expect(panel.locator(".ask-answered")).toHaveCount(0);
+  await first.getByRole("radio", { name: "Postgres" }).check();
+  await panel.getByRole("group", { name: /Alte Einträge migrieren\?/ }).getByText("Ja", { exact: true }).click();
+  await panel.getByRole("button", { name: "Antworten", exact: true }).click();
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+  const answer = (await storedAnswer(page, task))!;
+  expect(answer.answers.ask_comment_id).toBe(comment);
+  expect(answer.answers.answers).toEqual([
+    { selected: ["Postgres"], other: null },
+    { selected: ["Ja"], other: null },
+  ]);
+});
+
+test("Alt-Rückfrage: ein Knopf „Antworten“, Zurückgeben als Textlink", async ({ page }) => {
+  const s = suffix();
+  const seeder = new Seeder();
+  const area = seeder.area(`Arbeit ${s}`);
+  const project = seeder.project(`Alt ${s}`, area, { kind: "dev", repo: "example/app" });
+  const task = seeder.task(`Alt ${s}`, { location: { kind: "project", id: project }, status: "feedback" });
+  seeder.raw("comment", newId(), { task_id: task, body: "Rot oder Blau?", author: "claude-code" });
+  await seeder.push(page);
+  await openApp(page, `#/bereiche/project/${project}`);
+  await page.locator(`.ask-bar .ask-entry[data-task-id="${task}"] .ask-entry-open`).click();
+
+  const panel = page.locator(".ask-panel");
+  await expect(panel.locator(".ask-question")).toHaveText("Rot oder Blau?");
+  await expect(panel.getByRole("button")).toHaveText(["Ganze Frage in den Kommentaren", "Antworten", "Ohne Antwort zurückgeben"]);
+  await expect(panel.locator(".ask-foot")).toContainText("Schon im Chat beantwortet?");
+  // Without a chat link, the head has none.
+  await expect(panel.getByRole("link", { name: "Chat ↗" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Ohne Antwort zurückgeben" }).click();
+  await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
+});
+
+test("Rückfrage mobil: Optionen untereinander, Lese-Ansicht füllt den Schirm @mobile", async ({ page }) => {
+  const { seeder, task } = await seedAsk(page, CACHE_ASK);
+  const panel = page.locator(".ask-panel");
+  const options = panel.getByRole("group", { name: /Alte Einträge migrieren\?/ }).locator(".ask-option");
+  await expect(options).toHaveCount(3);
+  const boxes = await Promise.all((await options.all()).map((o) => o.boundingBox()));
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.y).toBeGreaterThanOrEqual(boxes[i - 1]!.y + boxes[i - 1]!.height - 1);
+  // Tap targets of 44 px (layout rounds to a fraction below).
+  for (const b of boxes) expect(b!.height).toBeGreaterThanOrEqual(43.9);
+
+  // The draft reader takes the whole screen.
+  seeder.raw("comment", newId(), { task_id: task, body: "Freigabe bitte.", author: "claude-code", ask: DRAFT_ASK });
+  await seeder.push(page);
+  await panel.getByRole("button", { name: /Entwurf lesen/ }).click();
+  const reader = page.getByRole("dialog", { name: "ADR-0129: Freigaben je Server" });
+  await expect(reader.locator(".md-content h1")).toBeVisible();
+  const viewport = page.viewportSize()!;
+  const box = (await reader.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(viewport.width - 1);
+  expect(box.height).toBeGreaterThanOrEqual(viewport.height - 1);
+  await expect(reader.getByRole("button", { name: "Schließen" })).toBeInViewport();
 });

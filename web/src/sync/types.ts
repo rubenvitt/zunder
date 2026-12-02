@@ -1,5 +1,7 @@
 // Wire types mirroring the implementation contract (section 2 and 3).
 
+import type { Answers, Ask } from "./ask";
+
 /** HLC string "<wall_ms:13>:<counter:5>:<node>". */
 export type Hlc = string;
 
@@ -139,7 +141,7 @@ export const TASK_FIELDS = [
   "deleted",
 ] as const;
 
-export const COMMENT_FIELDS = ["task_id", "body", "author", "deleted"] as const;
+export const COMMENT_FIELDS = ["task_id", "body", "author", "ask", "answers", "deleted"] as const;
 
 export const GOAL_FIELDS = [
   "name",
@@ -264,6 +266,10 @@ export interface Comment extends EntityMeta {
   body: string;
   /** Agent or tool that wrote it; null = the owner. */
   author: string | null;
+  /** Structured question (null = plain text or malformed). */
+  ask: Ask | null;
+  /** Structured answer (null = plain text or malformed). */
+  answers: Answers | null;
 }
 
 export interface Goal extends EntityMeta {

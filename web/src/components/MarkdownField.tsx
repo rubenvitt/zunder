@@ -52,10 +52,13 @@ const taskRefs: TaskRefs = {
 
 export interface MarkdownFieldProps {
   value: string | null;
-  onCommit: (value: string) => unknown;
+  /** Required unless `readonly`. */
+  onCommit?: (value: string) => unknown;
   label: string;
   placeholder?: string;
   class?: string;
+  /** Rendered for reading only: not editable, no toolbar and no source view. */
+  readonly?: boolean;
 }
 
 export function MarkdownField(props: MarkdownFieldProps) {
@@ -76,7 +79,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
     setDirty(false);
     if (edited) {
       const value = mod.getMarkdown(ed);
-      if (value !== stored()) props.onCommit(value);
+      if (value !== stored()) props.onCommit?.(value);
     }
     // Show what is stored now (normalized, refused or changed meanwhile).
     if (mod.getMarkdown(ed) !== stored()) mod.setMarkdown(ed, stored());
@@ -99,6 +102,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
         element: host,
         content: stored(),
         label: props.label,
+        editable: !props.readonly,
         placeholder: props.placeholder ?? "Schreiben …",
         onUserChange: () => setDirty(true),
         onStateChange: () => setTick((n) => n + 1),
@@ -156,9 +160,9 @@ export function MarkdownField(props: MarkdownFieldProps) {
   };
 
   return (
-    <div ref={wrapper} class={`md-field ${props.class ?? ""}`} classList={{ focused: focused(), source: source(), empty: !stored() && !focused() }}>
+    <div ref={wrapper} class={`md-field ${props.class ?? ""}`} classList={{ focused: focused(), source: source(), empty: !stored() && !focused(), readonly: !!props.readonly }}>
       <Show when={source()}>
-        <TextField multiline autosize pasteImages class="md-source mono" label={props.label} value={props.value} placeholder={props.placeholder} onCommit={props.onCommit} />
+        <TextField multiline autosize pasteImages class="md-source mono" label={props.label} value={props.value} placeholder={props.placeholder} onCommit={(v) => props.onCommit?.(v)} />
       </Show>
       {/* The editor owns the host's children: nothing else may render into it. */}
       <div
@@ -168,7 +172,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
         onClick={(e) => {
           // A click on the empty area below the text starts writing at the end.
           const ed = editor();
-          if (ed && e.target === host) ed.commands.focus("end");
+          if (ed && !props.readonly && e.target === host) ed.commands.focus("end");
         }}
       />
       <Show when={!editor() && !source()}>
@@ -177,48 +181,50 @@ export function MarkdownField(props: MarkdownFieldProps) {
         </div>
       </Show>
       {/* Below the text: appearing on focus must not move the text under the pointer. */}
-      <div class="md-toolbar" role="toolbar" aria-label={`${props.label}: Formatierung`}>
-        <Show when={!source()}>
-          <For each={TOOLBAR}>
-            {(item) => (
-              <button
-                type="button"
-                class="md-tool"
-                classList={{ active: active(item.command) }}
-                title={item.label}
-                aria-label={item.label}
-                aria-pressed={active(item.command)}
-                tabIndex={-1}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  const ed = editor();
-                  if (ed && mod) mod.runCommand(ed, item.command);
-                }}
-              >
-                <Icon name={item.icon} size={16} />
-              </button>
-            )}
-          </For>
-        </Show>
-        <Show when={uploadingImages() > 0}>
-          <span class="md-uploading" role="status">
-            Bild wird hochgeladen …
-          </span>
-        </Show>
-        <span class="spacer" />
-        <button
-          type="button"
-          class="md-tool md-source-toggle"
-          classList={{ active: source() }}
-          title={source() ? "Formatiert bearbeiten" : "Markdown-Quelltext bearbeiten"}
-          aria-pressed={source()}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={toggleSource}
-        >
-          <Icon name={source() ? "eye" : "document"} size={16} />
-          <span>{source() ? "Ansicht" : "Markdown"}</span>
-        </button>
-      </div>
+      <Show when={!props.readonly}>
+        <div class="md-toolbar" role="toolbar" aria-label={`${props.label}: Formatierung`}>
+          <Show when={!source()}>
+            <For each={TOOLBAR}>
+              {(item) => (
+                <button
+                  type="button"
+                  class="md-tool"
+                  classList={{ active: active(item.command) }}
+                  title={item.label}
+                  aria-label={item.label}
+                  aria-pressed={active(item.command)}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    const ed = editor();
+                    if (ed && mod) mod.runCommand(ed, item.command);
+                  }}
+                >
+                  <Icon name={item.icon} size={16} />
+                </button>
+              )}
+            </For>
+          </Show>
+          <Show when={uploadingImages() > 0}>
+            <span class="md-uploading" role="status">
+              Bild wird hochgeladen …
+            </span>
+          </Show>
+          <span class="spacer" />
+          <button
+            type="button"
+            class="md-tool md-source-toggle"
+            classList={{ active: source() }}
+            title={source() ? "Formatiert bearbeiten" : "Markdown-Quelltext bearbeiten"}
+            aria-pressed={source()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={toggleSource}
+          >
+            <Icon name={source() ? "eye" : "document"} size={16} />
+            <span>{source() ? "Ansicht" : "Markdown"}</span>
+          </button>
+        </div>
+      </Show>
     </div>
   );
 }

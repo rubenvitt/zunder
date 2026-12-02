@@ -85,7 +85,7 @@ offen → in_arbeit → [review] → erledigt
 ```
 
 - `review` gibt es nur in Dev-Projekten (offener PR).
-- `feedback` („Rückfrage“) gibt es nur in Dev-Projekten: Ein Agent wartet auf eine Antwort, Entscheidung oder Freigabe des Menschen. Anders als `blocked` (wartet auf andere Aufgaben, Dienste oder Dritte) liegt der Ball bei mir; das Board zeigt sie als markierte Karte in „In Arbeit“ und in der Leiste „Wartet auf dich“, die Seitenleiste zählt sie an „Dev“. Der Agent liefert eine Kurzfassung (`ask_summary`) und kann einen Chat-Link (`session_url`) angeben; ein Warte-Token (`answer_wait`) lässt ihn tokenfrei auf die Antwort warten (siehe [Entwurf](2026-12-01-rueckfrage-leiste-design.md)).
+- `feedback` („Rückfrage“) gibt es nur in Dev-Projekten: Ein Agent wartet auf eine Antwort, Entscheidung oder Freigabe des Menschen. Anders als `blocked` (wartet auf andere Aufgaben, Dienste oder Dritte) liegt der Ball bei mir; das Board zeigt sie als markierte Karte in „In Arbeit“ und in der Leiste „Wartet auf dich“, die Seitenleiste zählt sie an „Dev“. Der Agent liefert eine Kurzfassung (`ask_summary`) und kann einen Chat-Link (`session_url`) angeben; ein Warte-Token (`answer_wait`) lässt ihn tokenfrei auf die Antwort warten (siehe [Entwurf](2026-12-01-rueckfrage-leiste-design.md)). Mit `questions` oder `approval` in `update_task`/`create_task` schreibt der Server den Frage-Kommentar samt `ask` selbst und setzt `ask_summary`, wenn es fehlt ([Entwurf](2026-12-01-strukturierte-rueckfrage-design.md)).
 - Kein separates „archiviert“: Erledigte und verworfene Aufgaben verschwinden nach einigen Tagen aus den Standardansichten, bleiben aber durchsuchbar.
 - Eine Elternaufgabe zeigt den Fortschritt ihrer Unteraufgaben (z. B. 3/5) und folgt ihnen im Status: Beginnt die Arbeit an einer Unteraufgabe, wird eine offene Elternaufgabe „in Arbeit“; ist die letzte Unteraufgabe abgeschlossen (mindestens eine erledigt), wird eine offene oder laufende Elternaufgabe „erledigt“. Blockierte, wartende (Rückfrage), im Review stehende und abgeschlossene Elternaufgaben bleiben, wie sie sind. Wird sie von Hand auf `erledigt` gesetzt, während Unteraufgaben offen sind, gibt es einen Hinweis.
 
@@ -112,7 +112,7 @@ Die genauen Regeln stehen im Vertrag (2.4, 2.5, 3.1).
 
 ### Bewusst nicht im Modell
 
-- ~~**Kommentare.** Stattdessen ein automatisches Änderungsprotokoll je Aufgabe.~~ Nachträglich (2026-10-12) doch aufgenommen: Agenten posten Zwischenstände als Kommentar, statt die Beschreibung zu überschreiben (Vertrag 2.4, Entität `comment`). Das Änderungsprotokoll bleibt.
+- ~~**Kommentare.** Stattdessen ein automatisches Änderungsprotokoll je Aufgabe.~~ Nachträglich (2026-10-12) doch aufgenommen: Agenten posten Zwischenstände als Kommentar, statt die Beschreibung zu überschreiben (Vertrag 2.4, Entität `comment`). Das Änderungsprotokoll bleibt. Strukturierte Rückfragen und Freigaben tragen zwei optionale Kommentar-Felder: `ask` am Frage-Kommentar (Fragen mit Optionen oder Freigabe mit `document`, `decisions`, `notes`; Entwurf [2026-12-01](2026-12-01-strukturierte-rueckfrage-design.md)) und `answers` am Antwort-Kommentar (je Frage `selected`/`other`, bei Freigaben `verdict` und `decisions`); den Kommentartext schreibt weiterhin lesbar jemand mit, damit jeder Client den Verlauf versteht.
 - Custom Fields, Prioritäten, Tags.
 - ~~Wiederkehrende Aufgaben (nicht im MVP; das Modell verbaut sie nicht).~~ Nachträglich (2026-10-15) doch aufgenommen: Feld `recurrence`, siehe „Rhythmen“ oben (Vertrag 2.4, 3.1).
 - Eigenes Zeittracking (übernimmt Timing, Abschnitt 6).

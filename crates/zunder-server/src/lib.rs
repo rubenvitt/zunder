@@ -14,6 +14,7 @@
 //! - [`focus`]: "Erst für dich" in Heute (day clicked away, task picked)
 //! - [`intake`]: intake channels (write-only task creation for other servers)
 //! - [`answer`]: waiting tokens (an agent waits for the answer to its question)
+//! - [`ask_text`]: readable text of a structured question (comment body, summary)
 //! - [`settings`]: settings changed in the web UI (Timing bridge)
 //! - [`suggest`]: proposals for inbox tasks from a decision model (Jev)
 //! - [`timing`]: client for the Timing web API
@@ -22,6 +23,7 @@
 
 pub mod answer;
 pub mod app;
+pub mod ask_text;
 pub mod auth;
 pub mod backup;
 pub mod calendar;

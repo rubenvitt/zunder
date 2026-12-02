@@ -3159,3 +3159,365 @@ async fn update_task_rejects_flame_log() {
         .unwrap()
         .is_empty());
 }
+
+// ----- structured questions (ask) --------------------------------------------------------
+
+/// A task in the dev project of [`structure`].
+async fn dev_task(s: &TestServer, t: &str, title: &str) -> String {
+    let (_, dev, _) = structure(s, t).await;
+    create(
+        s,
+        t,
+        json!({"title": title, "location": {"kind": "project", "id": dev}}),
+    )
+    .await
+}
+
+fn two_questions() -> Value {
+    json!([
+        {"header": "Backend", "question": "Welches Backend für den Cache?",
+         "options": [{"label": "SQLite", "description": "liegt schon im Projekt"},
+                     {"label": "Postgres", "description": "skaliert, braucht Container"}],
+         "recommended": 0},
+        {"question": "Alte Einträge migrieren?", "options": [{"label": "Ja"}, {"label": "Nein"}],
+         "multi": true},
+    ])
+}
+
+async fn comments(s: &TestServer, t: &str, id: &str) -> Vec<Value> {
+    task_json(s, t, id).await["comments"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn structured_feedback_writes_the_question_comment() {
+    let (s, t) = setup().await;
+    let task = dev_task(&s, &t, "Cache").await;
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback", "questions": two_questions(),
+               "context": "Hintergrund"}),
+    )
+    .await;
+    assert_eq!(r["task"]["status"], "feedback");
+    assert_eq!(r["task"]["ask_summary"], "Welches Backend für den Cache?");
+    assert!(r["answer_wait"]["token"]
+        .as_str()
+        .unwrap()
+        .starts_with("za_"));
+
+    let all = comments(&s, &t, &task).await;
+    assert_eq!(all.len(), 1, "{all:?}");
+    let c = &all[0];
+    assert_eq!(c["ask"]["questions"], two_questions());
+    assert_eq!(c["ask"]["context"], "Hintergrund");
+    assert_eq!(c["ask"]["kind"], "questions");
+    // Signed like add_comment without author.
+    assert_eq!(c["author"], "claude");
+    assert!(c.get("answers").is_none(), "{c}");
+    let body = c["body"].as_str().unwrap();
+    for part in [
+        "Hintergrund",
+        "Welches Backend für den Cache?",
+        "SQLite (empfohlen)",
+        "liegt schon im Projekt",
+        "Alte Einträge migrieren?",
+        "Nein",
+    ] {
+        assert!(body.contains(part), "{part:?} not in {body}");
+    }
+    assert!(body.find("Hintergrund") < body.find("Welches Backend"));
+
+    // A plain comment carries no ask.
+    let plain = mcp_ok(
+        &s,
+        &t,
+        "add_comment",
+        json!({"task_id": task, "body": "Nachtrag"}),
+    )
+    .await;
+    assert!(plain["comment"].get("ask").is_none(), "{plain}");
+
+    // Asking again while it waits: a new question comment and a fresh token.
+    let again = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback",
+               "questions": [{"question": "Doch Redis?", "options": [{"label": "Ja"}, {"label": "Nein"}]}]}),
+    )
+    .await;
+    assert_eq!(again["task"]["ask_summary"], "Doch Redis?");
+    assert_ne!(again["answer_wait"]["token"], r["answer_wait"]["token"]);
+    let all = comments(&s, &t, &task).await;
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert_eq!(all[2]["ask"]["questions"][0]["question"], "Doch Redis?");
+    assert!(all[2]["ask"].get("context").is_none(), "{}", all[2]);
+}
+
+#[tokio::test]
+async fn structured_feedback_on_create() {
+    let (s, t) = setup().await;
+    let (_, dev, std_project) = structure(&s, &t).await;
+    let r = mcp_ok(
+        &s,
+        &t,
+        "create_task",
+        json!({"title": "Cache", "status": "feedback", "questions": two_questions(),
+               "location": {"kind": "project", "id": dev}}),
+    )
+    .await;
+    let id = r["task"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(r["task"]["ask_summary"], "Welches Backend für den Cache?");
+    assert!(r["answer_wait"]["token"].as_str().is_some(), "{r}");
+    let all = comments(&s, &t, &id).await;
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["ask"]["questions"], two_questions());
+    assert_eq!(all[0]["author"], "claude");
+
+    // Outside a dev project the core still says dev_only, nothing is written.
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "create_task",
+        json!({"title": "Frage", "status": "feedback", "questions": two_questions(),
+               "location": {"kind": "project", "id": std_project}}),
+    )
+    .await;
+    assert_eq!(code, "dev_only");
+    let listed = mcp_ok(&s, &t, "filter_tasks", json!({})).await;
+    assert_eq!(titles(&listed), ["Cache"]);
+}
+
+#[tokio::test]
+async fn approval_feedback() {
+    let (s, t) = setup().await;
+    let task = dev_task(&s, &t, "ADR").await;
+    let draft = "# ADR-0129\n\nGEHEIMER ENTWURFSTEXT";
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback",
+               "approval": {
+                   "document": {"title": "ADR-0129 Freigaben je Server", "markdown": draft},
+                   "decisions": [{"text": "Ablehnung wird gemerkt"},
+                                 {"text": "Update mit mehreren Servern: je Server fragen"}],
+                   "notes": ["HUEL-02 läuft unabhängig davon schon."]}}),
+    )
+    .await;
+    assert_eq!(
+        r["task"]["ask_summary"],
+        "Entwurf freigeben: ADR-0129 Freigaben je Server"
+    );
+    assert!(r["answer_wait"]["token"].as_str().is_some(), "{r}");
+    let all = comments(&s, &t, &task).await;
+    assert_eq!(all.len(), 1, "{all:?}");
+    let c = &all[0];
+    assert_eq!(c["ask"]["kind"], "approval");
+    // The agent wrote the draft: get_task hands back its length, not the text.
+    assert!(c["ask"]["document"].get("markdown").is_none(), "{c}");
+    assert_eq!(
+        c["ask"]["document"]["markdown_chars"],
+        draft.chars().count()
+    );
+    assert_eq!(
+        c["ask"]["document"]["title"],
+        "ADR-0129 Freigaben je Server"
+    );
+    // Sync clients (the web) still get the whole draft.
+    let snap = s.get("/api/snapshot", Auth::Bearer(BOOTSTRAP)).await.json();
+    let stored = snap["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["entity"] == "comment" && e["entity_id"] == c["id"])
+        .unwrap();
+    assert_eq!(
+        stored["fields"]["ask"]["value"]["document"]["markdown"],
+        draft
+    );
+    assert_eq!(
+        c["ask"]["decisions"][1]["text"],
+        "Update mit mehreren Servern: je Server fragen"
+    );
+    assert_eq!(
+        c["ask"]["notes"][0],
+        "HUEL-02 läuft unabhängig davon schon."
+    );
+    let body = c["body"].as_str().unwrap();
+    for part in [
+        "ADR-0129 Freigaben je Server",
+        "Ablehnung wird gemerkt",
+        "Update mit mehreren Servern: je Server fragen",
+        "HUEL-02 läuft unabhängig davon schon.",
+    ] {
+        assert!(body.contains(part), "{part:?} not in {body}");
+    }
+    assert!(!body.contains("GEHEIMER ENTWURFSTEXT"), "{body}");
+
+    // A long title is cut to one line of 120 characters.
+    let other = create(&s, &t, json!({"title": "Lang", "parent_id": task})).await;
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": other, "status": "feedback",
+               "approval": {"document": {"title": "T".repeat(120), "url": "https://example.org/adr"}}}),
+    )
+    .await;
+    let summary = r["task"]["ask_summary"].as_str().unwrap();
+    assert_eq!(summary.chars().count(), 120, "{summary}");
+    assert!(summary.starts_with("Entwurf freigeben: TTT"), "{summary}");
+    assert!(summary.ends_with('…'), "{summary}");
+    let body = comments(&s, &t, &other).await[0]["body"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(body.contains("https://example.org/adr"), "{body}");
+}
+
+#[tokio::test]
+async fn explicit_summary_wins() {
+    let (s, t) = setup().await;
+    let task = dev_task(&s, &t, "Cache").await;
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback", "questions": two_questions(),
+               "ask_summary": "Cache-Backend wählen"}),
+    )
+    .await;
+    assert_eq!(r["task"]["ask_summary"], "Cache-Backend wählen");
+
+    // The first question becomes one line of at most 120 characters.
+    let long = format!("Zeile eins\nZeile zwei {}", "x".repeat(200));
+    let other = create(&s, &t, json!({"title": "Lang", "parent_id": task})).await;
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": other, "status": "feedback", "ask_summary": null,
+               "questions": [{"question": long, "options": [{"label": "A"}, {"label": "B"}]}]}),
+    )
+    .await;
+    let summary = r["task"]["ask_summary"].as_str().unwrap();
+    assert_eq!(summary.chars().count(), 120, "{summary}");
+    assert!(summary.starts_with("Zeile eins Zeile zwei xx"), "{summary}");
+    assert!(summary.ends_with('…'), "{summary}");
+}
+
+#[tokio::test]
+async fn invalid_questions_change_nothing() {
+    let (s, t) = setup().await;
+    let task = dev_task(&s, &t, "Cache").await;
+    let five = json!(vec![
+        json!({"question": "F?", "options": [{"label": "A"}, {"label": "B"}]});
+        5
+    ]);
+    let (code, message) = mcp_err(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback", "questions": five}),
+    )
+    .await;
+    assert_eq!(code, "invalid_value");
+    assert!(message.contains("höchstens 4 Fragen"), "{message}");
+
+    let (code, message) = mcp_err(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback", "approval": {"decisions": []}}),
+    )
+    .await;
+    assert_eq!(code, "invalid_value");
+    assert!(message.contains("„document“"), "{message}");
+
+    let (code, message) = mcp_err(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback",
+               "approval": {"document": {"title": "T", "markdown": "M"}, "questions": []}}),
+    )
+    .await;
+    assert_eq!(code, "invalid_arguments");
+    assert!(message.contains("questions"), "{message}");
+
+    let got = task_json(&s, &t, &task).await;
+    assert_eq!(got["status"], "open");
+    assert!(got["ask_summary"].is_null(), "{got}");
+    assert!(got["comments"].as_array().unwrap().is_empty(), "{got}");
+}
+
+#[tokio::test]
+async fn questions_only_when_entering_feedback() {
+    let (s, t) = setup().await;
+    let task = dev_task(&s, &t, "Cache").await;
+    for args in [
+        json!({"task_id": task, "questions": two_questions()}),
+        json!({"task_id": task, "status": "in_progress", "questions": two_questions()}),
+        json!({"task_id": task, "approval": {"document": {"title": "T", "markdown": "M"}}}),
+        json!({"task_id": task, "context": "Hintergrund"}),
+    ] {
+        let (code, message) = mcp_err(&s, &t, "update_task", args.clone()).await;
+        assert_eq!(code, "invalid_arguments", "{args}");
+        assert!(
+            message.contains("nur zusammen mit status: feedback"),
+            "{message}"
+        );
+    }
+    let (code, message) = mcp_err(
+        &s,
+        &t,
+        "create_task",
+        json!({"title": "Frage", "questions": two_questions()}),
+    )
+    .await;
+    assert_eq!(code, "invalid_arguments");
+    assert!(
+        message.contains("nur zusammen mit status: feedback"),
+        "{message}"
+    );
+    // Background alone is no question.
+    let (code, message) = mcp_err(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback", "ask_summary": "Frage?", "context": "Hintergrund"}),
+    )
+    .await;
+    assert_eq!(code, "invalid_arguments");
+    assert!(message.contains("context"), "{message}");
+
+    let got = task_json(&s, &t, &task).await;
+    assert_eq!(got["status"], "open");
+    assert!(got["comments"].as_array().unwrap().is_empty(), "{got}");
+}
+
+#[tokio::test]
+async fn large_document_fits() {
+    let (s, t) = setup().await;
+    let task = dev_task(&s, &t, "Entwurf").await;
+    let draft = "x".repeat(200_000);
+    mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "feedback",
+               "approval": {"document": {"title": "Großer Entwurf", "markdown": draft}},
+               "context": "y".repeat(20_000)}),
+    )
+    .await;
+    let c = &comments(&s, &t, &task).await[0];
+    assert_eq!(c["ask"]["document"]["markdown_chars"], 200_000);
+    assert!(c["ask"]["document"].get("markdown").is_none(), "{c}");
+    assert!(c["body"].as_str().unwrap().len() < 25_000);
+}

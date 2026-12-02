@@ -115,7 +115,7 @@ const FIELDS: Record<string, string[]> = {
     "flame_ended_at", "clickup_id", "rank", "undated_ack", "recurrence", "recurrence_prev", "blocked_by", "weight",
     "for_whom", "deferrals", "waiting_on", "goal_id", "planned_on", "day_rank", "flame_log", "ref", "deleted",
   ],
-  comment: ["task_id", "body", "author", "deleted"],
+  comment: ["task_id", "body", "author", "ask", "answers", "deleted"],
   goal: ["name", "emoji", "lead", "lead_per_week", "storm", "starts_on", "ends_on", "state", "rank", "timing_projects", "deleted"],
 };
 const ENUMS: Record<string, string[]> = {

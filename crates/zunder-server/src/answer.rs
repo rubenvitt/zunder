@@ -58,8 +58,9 @@ pub struct AnswerGrant {
 pub enum AnswerState {
     /// The task is still in `feedback`.
     Waiting,
-    /// The task left `feedback`; `answer` are the owner's comments after the
-    /// last comment of an agent (the question), oldest first.
+    /// The task left `feedback`; `answer` are the comments after the last
+    /// comment of an agent (the question), oldest first. A comment with
+    /// structured `answers` is an answer whoever signed it.
     Done {
         status: TaskStatus,
         answer: Vec<CommentView>,
@@ -73,7 +74,9 @@ pub fn answer_of(state: &State, task_id: Id) -> Option<AnswerState> {
         return Some(AnswerState::Waiting);
     }
     let mut answer = CommentView::of_task(state, task_id);
-    let question = answer.iter().rposition(|c| c.author.is_some());
+    let question = answer
+        .iter()
+        .rposition(|c| c.author.is_some() && c.answers.is_none());
     answer.drain(..question.map_or(0, |i| i + 1));
     Some(AnswerState::Done {
         status: task.status,
@@ -108,7 +111,8 @@ fn wait_command(url: &str, token: &str) -> String {
 
 /// The `410` of a used-up or expired token, with the way back.
 const TOKEN_GONE: &str = "Warte-Token abgelaufen oder Antwort schon ausgeliefert – Antwort mit \
-                          get_task lesen; einen neuen Token gibt update_task mit status: feedback.";
+                          get_task lesen; einen neuen Token gibt update_task mit status: feedback \
+                          (ohne questions/approval).";
 
 impl App {
     /// Issues a waiting token for the question of a task; earlier active

@@ -170,8 +170,12 @@ pub mod fields {
         pub const BODY: &str = "body";
         /// Who wrote it (agent or tool name); unset = the owner.
         pub const AUTHOR: &str = "author";
+        /// Structured question (JSON, see [`crate::ask::Ask`]); unset = plain text.
+        pub const ASK: &str = "ask";
+        /// Structured answer (JSON, see [`crate::ask::Answers`]).
+        pub const ANSWERS: &str = "answers";
         pub const DELETED: &str = super::DELETED;
-        pub const ALL: &[&str] = &[TASK_ID, BODY, AUTHOR, DELETED];
+        pub const ALL: &[&str] = &[TASK_ID, BODY, AUTHOR, ASK, ANSWERS, DELETED];
         pub const REQUIRED: &[&str] = &[TASK_ID, BODY];
     }
 
@@ -1016,6 +1020,10 @@ pub struct Comment {
     pub task_id: Id,
     pub body: String,
     pub author: Option<String>,
+    /// Structured question as stored (typed: [`crate::ask::Ask`]).
+    pub ask: Option<Value>,
+    /// Structured answer as stored (typed: [`crate::ask::Answers`]).
+    pub answers: Option<Value>,
     pub deleted: bool,
 }
 
@@ -1111,6 +1119,10 @@ enum Shape {
     /// Distinct Timing project self links, at most [`MAX_TIMING_PROJECTS`].
     TimingProjects,
     Recurrence,
+    /// Value of the comment field `ask` ([`crate::ask::validate_ask`]).
+    Ask,
+    /// Value of the comment field `answers` ([`crate::ask::validate_answers`]).
+    Answers,
     Repo,
     HttpUrl,
     ProjectKey,
@@ -1180,6 +1192,8 @@ fn shape_of(kind: EntityKind, field: &str) -> Option<Shape> {
             c::TASK_ID => Shape::Id,
             c::BODY => Shape::Body,
             c::AUTHOR => Shape::Title,
+            c::ASK => Shape::Ask,
+            c::ANSWERS => Shape::Answers,
             _ => return None,
         },
         EntityKind::Goal => match field {
@@ -1415,6 +1429,8 @@ fn check_shape(shape: Shape, field: &str, value: &Value) -> Result<(), ValueErro
         Shape::Recurrence => {
             Recurrence::parse(value).map_err(ValueError::invalid)?;
         }
+        Shape::Ask => crate::ask::validate_ask(value).map_err(ValueError::invalid)?,
+        Shape::Answers => crate::ask::validate_answers(value).map_err(ValueError::invalid)?,
         Shape::Repo => {
             let s = text()?;
             if !is_valid_repo(s) {
