@@ -202,6 +202,45 @@ Rückfrage-Ablauf für Agenten:
 3. Das Ergebnis enthält `answer_wait: { url, token, expires_at, command }`. `command` im Hintergrund starten und den Zug beenden: Die Schleife (`curl` auf `GET /ask/v1/answer?wait=…`) kostet keine Tokens und endet, sobald die Aufgabe `feedback` verlässt; sie liefert dann die Antwort (Kommentare nach der Frage). Das Token gilt nur für diese eine Aufgabe, nur lesend, 3 Stunden ab letzter Nutzung (höchstens 7 Tage) und ist kein API-Token. Es wird ungültig, sobald die Antwort ausgeliefert ist, die Aufgabe gelöscht wird oder eine neue Rückfrage einen neuen Token bekommt. Endet die Schleife mit `HTTP 410` („Warte-Token abgelaufen oder Antwort schon ausgeliefert“), die Antwort mit `get_task` lesen; einen neuen Token gibt `update_task` mit `status: feedback` (auch wenn die Aufgabe schon wartet, ohne neue Kurzfassung). Andere Fehler (`401`, `404`) beenden die Schleife ebenfalls mit Code und Meldung; nur Netzfehler, `408`, `429` und `5xx` wiederholt sie nach 15 Sekunden.
 4. `session_url` (teilbare Chat-URL) bei `claim_task` mitgeben oder später mit `update_task` setzen; sie speist „Chat ↗“ in der Leiste.
 
+Strukturierte Rückfrage (bevorzugt, sobald es greifbare Optionen gibt): Statt Schritt 1 und `ask_summary` gibt der Agent `questions` mit. Der Server schreibt daraus im selben Aufruf den Frage-Kommentar (lesbarer Text plus Feld `ask`) und setzt `ask_summary` auf die erste Frage, wenn es fehlt. Die Oberfläche zeigt ein Formular mit einem Knopf „Antworten“.
+
+```json
+{ "task_id": "ZUN-42", "status": "feedback",
+  "context": "Der Cache muss Neustarts überleben.",
+  "questions": [
+    { "header": "Backend", "question": "Welches Backend für den Cache?",
+      "options": [ { "label": "SQLite", "description": "liegt schon im Projekt" },
+                   { "label": "Postgres", "description": "braucht einen Container" } ],
+      "recommended": 0, "multi": false } ] }
+```
+
+1 bis 4 Fragen, je 2 bis 6 Optionen (`label` höchstens 60, `description` 200 Zeichen, Labels je Frage eindeutig), `recommended` ist der Index der vorausgewählten Option. Eine eigene Antwort in Worten kann der Mensch immer geben; sie ist keine Option. `context` (Markdown, höchstens 20 000 Zeichen) erscheint eingeklappt.
+
+Freigabe eines Entwurfs: `approval` statt oder neben `questions`. Der Entwurf selbst gehört als `document.markdown` hinein (nie nur ein lokaler Pfad, den der Mensch nicht öffnen kann), alternativ oder zusätzlich `document.url` (http/https). Eigene Entscheidungen des Agenten stehen einzeln in `decisions` (der Mensch nickt jede ab oder verlangt eine Änderung), reine Hinweise in `notes`.
+
+```json
+{ "task_id": "ZUN-42", "status": "feedback",
+  "approval": {
+    "document": { "title": "ADR-0129 Freigaben je Server", "markdown": "# ADR-0129\n…" },
+    "decisions": [ { "text": "Ablehnung wird gemerkt" } ],
+    "notes": [ "HUEL-02 läuft unabhängig davon schon." ] } }
+```
+
+Grenzen: `document.markdown` höchstens 200 000 Zeichen, bis 12 `decisions` (je 300 Zeichen), bis 6 `notes` (je 300 Zeichen). `ask_summary` fehlt es, setzt der Server „Entwurf freigeben: <Titel>“ (gekürzt).
+
+Antwortformat: Der Antwort-Kommentar trägt lesbaren Text und das Feld `answers`; beides liefert auch `GET /ask/v1/answer` (und `get_task`) in `answer[]`, je Kommentar mit `answers`, wenn vorhanden.
+
+```json
+{ "status": "in_progress",
+  "answer": [ { "body": "**Backend:** SQLite", "answers": {
+      "ask_comment_id": "…",
+      "answers": [ { "selected": ["SQLite"], "other": null } ] } } ] }
+```
+
+`answers[i]` gehört zur Frage `i` (`selected` mit Labels, `other` als Freitext). Bei einer Freigabe kommen `verdict` (`approved` oder `changes`), `decisions` (je `{ "ok": true }` oder `{ "ok": false, "note": "…" }`, gleiche Reihenfolge) und optional `note` hinzu; `approved` heißt, alle Entscheidungen sind `ok`.
+
+Alt-Weg: Frage als Kommentar (`add_comment`) plus `ask_summary` funktioniert unverändert; der Mensch antwortet dann mit einem Textfeld, und die Antwort ist ein Kommentar ohne `answers`.
+
 Läuft der Agent in einer Cloud-Umgebung, muss der Zunder-Host (`zunder.rubeen.dev`) in deren erlaubten Hosts stehen; ein Secret ist nicht nötig. Hintergrundbefehle laufen höchstens 2 Stunden, danach den Befehl neu starten (gleiches Token).
 
 Das Board eines Dev-Projekts hat 5 Spalten (Offen, In Arbeit, Review, Blockiert, Erledigt); Rückfragen stehen als markierte Karten in „In Arbeit“ und zusätzlich in der Leiste „Wartet auf dich“ über dem Board.
