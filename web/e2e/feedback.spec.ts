@@ -108,6 +108,27 @@ test("Leiste „Wartet auf dich“ klappt ab vier Rückfragen zusammen", async (
   await expect(bar.locator(".ask-entry")).toHaveCount(3);
 });
 
+test("Leiste bleibt bei schmalem Board lesbar", async ({ page }) => {
+  const { seeder, task } = await seedAsk(page, CACHE_ASK, { ask_summary: "Welches Backend für den Cache?" });
+  // Answered: the entry carries "beantwortet" and the age next to the chat link.
+  seeder.raw("comment", newId(), { task_id: task, body: "SQLite." });
+  await seeder.push(page);
+  const entry = page.locator(`.ask-bar .ask-entry[data-task-id="${task}"]`);
+  const text = entry.locator(".ask-entry-text");
+  await expect(entry.locator(".ask-entry-state")).toHaveText("beantwortet");
+  // The detail panel narrows the board: the headline keeps its room, the meta wraps below it.
+  await expect(page.locator(".ask-panel")).toBeVisible();
+  await expect(text).toBeVisible();
+  expect((await text.boundingBox())!.width).toBeGreaterThanOrEqual(100);
+
+  // Wide board: headline and meta on one line, as before.
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ask-panel")).toHaveCount(0);
+  const [line, meta] = [(await text.boundingBox())!, (await entry.locator(".ask-entry-meta").boundingBox())!];
+  expect(Math.abs(meta.y + meta.height / 2 - (line.y + line.height / 2))).toBeLessThan(4);
+  expect(meta.x).toBeGreaterThan(line.x + line.width - 1);
+});
+
 test("Leiste mobil: Einträge untereinander, Chat als Symbolknopf @mobile", async ({ page }) => {
   const s = suffix();
   const seeder = new Seeder();
