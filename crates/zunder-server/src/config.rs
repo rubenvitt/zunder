@@ -54,6 +54,9 @@ pub struct Config {
     /// Base URL of the Timing API. Always [`crate::timing::DEFAULT_BASE_URL`]
     /// from the environment; tests point it at a mock server.
     pub timing_base_url: Url,
+    /// `ZUNDER_WORKTIME_URL`: with it the flame bridge talks to r-worktime
+    /// ([`crate::worktime`]) instead of Timing, using the same token and project.
+    pub worktime_url: Option<Url>,
     /// Endpoint of the decision model (`POST /v1/systemone`). Always
     /// [`crate::suggest::DEFAULT_BASE_URL`]; tests point it at a mock server.
     pub jev_base_url: Url,
@@ -174,6 +177,14 @@ impl Config {
             project: get("ZUNDER_TIMING_PROJECT"),
         });
 
+        let worktime_url = match get("ZUNDER_WORKTIME_URL") {
+            Some(v) => Some(
+                Url::parse(&v)
+                    .map_err(|_| ConfigError(format!("ZUNDER_WORKTIME_URL ist keine URL: {v}")))?,
+            ),
+            None => None,
+        };
+
         let backup_hour = match get("ZUNDER_BACKUP_HOUR") {
             None => 3,
             Some(v) => match v.parse::<u8>() {
@@ -191,6 +202,7 @@ impl Config {
             session_secret,
             timing,
             timing_base_url: default_timing_base_url(),
+            worktime_url,
             jev_base_url: default_jev_base_url(),
             github_token: get("ZUNDER_GITHUB_TOKEN"),
             github_graphql_url: default_github_graphql_url(),
@@ -213,6 +225,7 @@ impl Config {
             session_secret: DEV_SESSION_SECRET.to_owned(),
             timing: None,
             timing_base_url: default_timing_base_url(),
+            worktime_url: None,
             jev_base_url: default_jev_base_url(),
             github_token: None,
             github_graphql_url: default_github_graphql_url(),

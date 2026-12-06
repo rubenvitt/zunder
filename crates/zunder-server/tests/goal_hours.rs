@@ -301,7 +301,7 @@ async fn mcp_normalizes_and_checks_timing_projects() {
         json!({"name": "X", "timing_projects": ["DRK"]}),
     )
     .await;
-    assert!(message.contains("kein Timing-Projekt"), "{message}");
+    assert!(message.contains("kein Projekt"), "{message}");
 
     // Taken by another active goal: refused; once that goal is closed: fine.
     let other = mcp_ok(&s, &t, "create_goal", json!({"name": "Sichtbar"})).await;

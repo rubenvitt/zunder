@@ -1,0 +1,49 @@
+{
+  "name": "validierung-ziel-worktime-pfade",
+  "description": "timing_projects nimmt auch r-worktime-Pfade in der Form an, die r-worktime schreibt (Segmente mit \" ▸ \" verbunden): Ein Ziel mit Pfad wird angenommen, eins mit nicht normalisiertem Pfad hat einen ungültigen Wert.",
+  "kind": "validate",
+  "now_ms": 1760000101000,
+  "state": [],
+  "push": [
+    {
+      "op_id": "v000700080000f0000000600",
+      "entity": "goal",
+      "entity_id": "v000700080000g0000000031",
+      "field": "name",
+      "value": "Blog",
+      "hlc": "1760000100000:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000601",
+      "entity": "goal",
+      "entity_id": "v000700080000g0000000031",
+      "field": "timing_projects",
+      "value": [
+        "Privat ▸ Blog",
+        "/projects/1"
+      ],
+      "hlc": "1760000100001:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000602",
+      "entity": "goal",
+      "entity_id": "v000700080000g0000000032",
+      "field": "name",
+      "value": "Sport",
+      "hlc": "1760000100002:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000603",
+      "entity": "goal",
+      "entity_id": "v000700080000g0000000032",
+      "field": "timing_projects",
+      "value": [
+        "Privat▸Sport"
+      ],
+      "hlc": "1760000100003:00000:web-test"
+    }
+  ],
+  "expected_rejected": {
+    "v000700080000g0000000032": "invalid_value"
+  }
+}

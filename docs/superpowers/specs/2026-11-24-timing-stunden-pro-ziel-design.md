@@ -144,6 +144,16 @@ Die Zuordnung ist in der Oberfläche nicht editierbar (Claude pflegt). Ob das Zi
 - Ob die Projektliste für MCP-Titel und -Prüfung eigens zwischengespeichert wird.
 - Zeitlimit für Timing-Aufrufe (einige Sekunden).
 
+## 10a. Nachtrag 06.12.2026: r-worktime statt Timing
+
+Mit `ZUNDER_WORKTIME_URL` spricht die Brücke mit r-worktime (`crates/zunder-server/src/worktime.rs`). Für die Zielstunden heißt das:
+
+- `timing_projects` nimmt zusätzlich r-worktime-Pfade an, in der Form, die r-worktime schreibt: Segmente getrimmt und mit ` ▸ ` verbunden, höchstens 500 Zeichen, ohne Steuerzeichen, nicht mit `/` am Anfang (Core `is_timing_project_ref`, Web `isTimingProjectRef`, Testvektor 71). MCP normalisiert `Privat▸Blog` zu `Privat ▸ Blog`.
+- Der Bericht kommt aus `GET /api/tracking/summary?from&to` (lokale Tage der Woche). `byProject` hat Minuten je exaktem Pfad, Unterprojekte zählen also wie bei Timing nicht mit.
+- Das Flammen-Projekt ist ein Pfad aus den Einstellungen und wird direkt verglichen, ohne Titelsuche.
+- Bekannt ist ein Projekt, wenn r-worktime es in `GET /api/tracking/projects` liefert, also eine Wurzel ist oder schon Einträge hat.
+- Ziele mit Timing-Self-Links zählen nach dem Wechsel nichts mehr; ihre Projekte müssen als Pfade neu gesetzt werden.
+
 ## 11. Danach
 
 - iOS-App neu bauen, dann ordnet Claude zu: I&K → DRK. Für Sichtbarkeit legt Claude ein privates Timing-Projekt an und bucht W47 (Website, Vortrag) nach; Sport bekommt eins, wenn Ruben Sportzeit in Timing bucht.

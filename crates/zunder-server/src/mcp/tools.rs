@@ -1990,14 +1990,21 @@ async fn timing_projects_arg(app: &App, args: &Args) -> AppResult<Option<(Value,
     let items = raw
         .as_array()
         .ok_or_else(|| invalid(format!("„{KEY}“ muss eine Liste sein (oder null).")))?;
+    let bridge = app.timing();
     let mut projects: Vec<String> = Vec::new();
     for item in items {
         let text = item
             .as_str()
             .ok_or_else(|| invalid(format!("„{KEY}“ enthält nur Texte.")))?;
-        let project = project_path(text).ok_or_else(|| {
+        let project = match &bridge {
+            Some(bridge) => bridge.api.project_ref(text),
+            // Unchecked anyway: accept both kinds
+            None => project_path(text).or_else(|| zunder_core::model::worktime_project_path(text)),
+        }
+        .ok_or_else(|| {
             invalid(format!(
-                "„{text}“ ist kein Timing-Projekt. Erwartet: Self-Link wie /projects/123, die API-URL oder die Nummer."
+                "„{text}“ ist kein Projekt. Erwartet bei Timing einen Self-Link wie /projects/123, die API-URL \
+                 oder die Nummer, bei r-worktime einen Pfad wie „Arbeit ▸ Kunde“."
             ))
         })?;
         if !projects.contains(&project) {
@@ -2014,7 +2021,7 @@ async fn timing_projects_arg(app: &App, args: &Args) -> AppResult<Option<(Value,
         )));
     }
     let mut warnings = Vec::new();
-    match app.timing() {
+    match bridge {
         None => {
             warnings.push("Timing ist nicht eingerichtet; die Projekte sind ungeprüft.".to_owned())
         }
@@ -2031,8 +2038,7 @@ async fn timing_projects_arg(app: &App, args: &Args) -> AppResult<Option<(Value,
                     bridge
                         .project
                         .as_deref()
-                        .filter(|p| p.contains("/projects/"))
-                        .and_then(project_path),
+                        .and_then(|p| bridge.api.setting_ref(p.trim())),
                     None,
                 ),
             };
@@ -2048,7 +2054,7 @@ async fn timing_projects_arg(app: &App, args: &Args) -> AppResult<Option<(Value,
                 Some(Ok(known)) => {
                     let known: std::collections::HashSet<String> = known
                         .iter()
-                        .filter_map(|p| project_path(&p.self_ref))
+                        .filter_map(|p| bridge.api.project_ref(&p.self_ref))
                         .collect();
                     let unknown: Vec<&str> = projects
                         .iter()

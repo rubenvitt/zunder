@@ -20,7 +20,7 @@ use zunder_core::recurrence::LocalZone;
 use zunder_core::IsoWeek;
 
 use crate::app::TimingBridge;
-use crate::timing::{project_path, ProjectTime};
+use crate::timing::ProjectTime;
 
 /// How long a report of the running (or a future) week is reused.
 pub const TTL_CURRENT_WEEK: Duration = Duration::from_secs(5 * 60);
@@ -134,23 +134,24 @@ pub fn distribute(
         .collect()
 }
 
-/// The flame project of the Timing settings as self link: a self link (or
-/// API URL) directly, a title through Timing's project list. `None` when
-/// there is none or the title cannot be resolved.
+/// The flame project of the settings as project reference: directly when
+/// the backend can tell (Timing self link, r-worktime path), else a Timing
+/// title through the project list. `None` when there is none or the title
+/// cannot be resolved.
 pub async fn flame_project_ref(bridge: &TimingBridge) -> Option<String> {
     let setting = bridge.project.as_deref()?.trim();
     if setting.is_empty() {
         return None;
     }
-    if setting.contains("/projects/") {
-        return project_path(setting);
+    if let Some(reference) = bridge.api.setting_ref(setting) {
+        return Some(reference);
     }
     // Timing reads anything else (even a bare number) as a title.
     let projects = bridge.api.projects().await.ok()?;
     projects
         .into_iter()
         .find(|p| p.title == setting)
-        .and_then(|p| project_path(&p.self_ref))
+        .and_then(|p| bridge.api.project_ref(&p.self_ref))
 }
 
 #[derive(Debug, Clone)]

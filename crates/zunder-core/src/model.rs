@@ -195,8 +195,9 @@ pub mod fields {
         pub const ENDS_ON: &str = "ends_on";
         pub const STATE: &str = "state";
         pub const RANK: &str = "rank";
-        /// Timing projects whose time entries count for the goal, as self
-        /// links `/projects/<digits>` (without their child projects).
+        /// Projects whose time entries count for the goal (without their
+        /// child projects): Timing self links `/projects/<digits>` or
+        /// r-worktime paths `Arbeit ▸ Kunde`, see [`super::super::is_timing_project_ref`].
         pub const TIMING_PROJECTS: &str = "timing_projects";
         pub const DELETED: &str = super::DELETED;
         pub const ALL: &[&str] = &[
@@ -424,10 +425,36 @@ pub const MAX_LEAD_PER_WEEK: u64 = 99;
 /// Most Timing projects one goal may name.
 pub const MAX_TIMING_PROJECTS: usize = 50;
 
-/// Whether `s` is a Timing project self link `/projects/<digits>`.
+/// Separator of r-worktime project paths, with the spaces r-worktime writes.
+pub const PROJECT_PATH_SEPARATOR: &str = " ▸ ";
+
+/// Longest r-worktime project path.
+pub const MAX_PROJECT_PATH_CHARS: usize = 500;
+
+/// Whether `s` is a project reference of a goal: a Timing self link
+/// `/projects/<digits>` or an r-worktime path in the form r-worktime writes
+/// it (see [`worktime_project_path`]).
 pub fn is_timing_project_ref(s: &str) -> bool {
     s.strip_prefix("/projects/")
         .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        || worktime_project_path(s).as_deref() == Some(s)
+}
+
+/// An r-worktime project path as r-worktime writes it: segments trimmed and
+/// joined with ` ▸ `. `None` when empty, too long, with control characters
+/// or starting with `/` (that is a Timing self link).
+pub fn worktime_project_path(s: &str) -> Option<String> {
+    let path = s
+        .split('▸')
+        .map(str::trim)
+        .filter(|segment| !segment.is_empty())
+        .collect::<Vec<_>>()
+        .join(PROJECT_PATH_SEPARATOR);
+    (!path.is_empty()
+        && !path.starts_with('/')
+        && path.chars().count() <= MAX_PROJECT_PATH_CHARS
+        && !path.chars().any(char::is_control))
+    .then_some(path)
 }
 
 /// Highest value of a task's `deferrals`.
@@ -1042,7 +1069,7 @@ pub struct Goal {
     pub ends_on: Option<Date>,
     pub state: GoalState,
     pub rank: Option<String>,
-    /// Timing project self links (`/projects/1`); empty: none.
+    /// Timing self links (`/projects/1`) or r-worktime paths; empty: none.
     #[serde(default)]
     pub timing_projects: Vec<String>,
     pub deleted: bool,
@@ -1476,7 +1503,7 @@ fn check_shape(shape: Shape, field: &str, value: &Value) -> Result<(), ValueErro
             });
             if !ok {
                 return Err(ValueError::invalid(format!(
-                    "„{field}“ muss eine Liste verschiedener Timing-Projekte der Form „/projects/123“ sein (höchstens {MAX_TIMING_PROJECTS})."
+                    "„{field}“ muss eine Liste verschiedener Projekte sein, Timing-Self-Links wie „/projects/123“ oder r-worktime-Pfade wie „Arbeit ▸ Kunde“ (höchstens {MAX_TIMING_PROJECTS})."
                 )));
             }
         }
@@ -1597,13 +1624,17 @@ mod tests {
         assert_eq!(bad(g, "state", json!("archived")), RejectCode::InvalidValue);
         ok(g, "rank", json!("a0"));
         ok(g, "timing_projects", json!(["/projects/1", "/projects/37"]));
+        ok(g, "timing_projects", json!(["Arbeit ▸ Kunde", "Privat"]));
         ok(g, "timing_projects", json!([]));
         ok(g, "timing_projects", Value::Null);
         for bad_value in [
             json!(["/projects/1", "/projects/1"]),
-            json!(["projects/1"]),
             json!(["/projects/abc"]),
             json!(["/projects/"]),
+            json!(["Arbeit▸Kunde"]),
+            json!([" Privat"]),
+            json!(["Arbeit ▸ Kunde", "Arbeit ▸ Kunde"]),
+            json!(["Privat\n"]),
             json!("/projects/1"),
             json!((0..51)
                 .map(|i| format!("/projects/{i}"))
