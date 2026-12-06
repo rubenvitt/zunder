@@ -1,0 +1,209 @@
+//! Client for the timer API of r-worktime, the self-hosted replacement for
+//! Timing. Implements [`TimingApi`], so the flame service and the settings
+//! view stay unchanged; it is used instead of [`crate::timing::TimingClient`]
+//! when `ZUNDER_WORKTIME_URL` is set. Token and project come from the same
+//! settings (`timing.token`, `timing.project`): an API token from r-worktime
+//! (Einstellungen → Erfassung & API) and a project path like
+//! `Arbeit ▸ Kunde`.
+//!
+//! - **start**: `POST /api/tracking/timer` with `title` and `projectPath`.
+//!   r-worktime stops a running timer first. A timer has no ID; there is at
+//!   most one per user, so its start time (`data.timer.start`, ISO 8601)
+//!   identifies it and becomes `timing_ref`.
+//! - **stop**: `GET /api/tracking/timer`, and only if the running timer has
+//!   that start time `DELETE /api/tracking/timer`, which turns it into an
+//!   entry.
+//! - **check**: the same `GET`.
+//! - **projects**: `GET /api/tracking/projects`, paths split at `▸`;
+//!   r-worktime archives nothing, so `all_projects` is the same list.
+//! - **report** (goal hours) is not supported: goals name Timing projects
+//!   by numeric self link, which r-worktime does not have. Goal hours show
+//!   as unavailable.
+
+use futures_util::future::BoxFuture;
+use reqwest::Method;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use url::Url;
+
+use time::OffsetDateTime;
+
+use crate::timing::{ProjectTime, StartTimer, TimingApi, TimingEntry, TimingError, TimingProject};
+
+const SEPARATOR: char = '▸';
+
+/// HTTP implementation of [`TimingApi`] against r-worktime.
+#[derive(Debug, Clone)]
+pub struct WorktimeClient {
+    http: reqwest::Client,
+    base_url: String,
+    token: String,
+}
+
+#[derive(Deserialize)]
+struct Timer {
+    start: String,
+}
+
+#[derive(Deserialize)]
+struct Project {
+    path: String,
+}
+
+impl WorktimeClient {
+    pub fn new(http: reqwest::Client, base_url: &Url, token: impl Into<String>) -> Self {
+        Self {
+            http,
+            base_url: base_url.as_str().trim_end_matches('/').to_owned(),
+            token: token.into(),
+        }
+    }
+
+    /// Sends a request and returns `data` of a successful response.
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, TimingError> {
+        let mut request = self
+            .http
+            .request(method, format!("{}{path}", self.base_url))
+            .bearer_auth(&self.token)
+            .header(reqwest::header::ACCEPT, "application/json");
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|e| TimingError::Transport(e.to_string()))?;
+        let status = response.status();
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| TimingError::Transport(e.to_string()))?;
+        let json: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        if !status.is_success() {
+            let message = json
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| status.canonical_reason().unwrap_or("unbekannter Fehler"))
+                .to_owned();
+            return Err(TimingError::Status {
+                status: status.as_u16(),
+                message,
+            });
+        }
+        // Only an explicit `data` counts; HTML from a proxy or login page must not pass as success
+        json.get("data")
+            .cloned()
+            .ok_or_else(|| TimingError::InvalidResponse("Antwort ohne data".into()))
+    }
+
+    /// Start time of the running timer, `None` if none runs.
+    pub async fn running(&self) -> Result<Option<String>, TimingError> {
+        let data = self.send(Method::GET, "/api/tracking/timer", None).await?;
+        if data.is_null() {
+            return Ok(None);
+        }
+        let timer: Timer = serde_json::from_value(data)
+            .map_err(|e| TimingError::InvalidResponse(format!("Timer ohne start ({e})")))?;
+        Ok(Some(timer.start))
+    }
+}
+
+impl TimingApi for WorktimeClient {
+    fn start(&self, request: StartTimer) -> BoxFuture<'_, Result<TimingEntry, TimingError>> {
+        Box::pin(async move {
+            let body = json!({ "title": request.title, "projectPath": request.project });
+            let data = self
+                .send(Method::POST, "/api/tracking/timer", Some(body))
+                .await?;
+            let timer: Timer =
+                serde_json::from_value(data.get("timer").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| TimingError::InvalidResponse(format!("Timer ohne start ({e})")))?;
+            Ok(TimingEntry {
+                self_ref: timer.start,
+                is_running: true,
+            })
+        })
+    }
+
+    fn stop_if_running<'a>(
+        &'a self,
+        self_ref: &'a str,
+    ) -> BoxFuture<'a, Result<bool, TimingError>> {
+        Box::pin(async move {
+            // shortcut: between GET and DELETE another client could start a timer that then gets stopped; same window as with Timing
+            if self.running().await?.as_deref() != Some(self_ref) {
+                return Ok(false);
+            }
+            let data = self
+                .send(Method::DELETE, "/api/tracking/timer", None)
+                .await?;
+            data.get("stopped")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| TimingError::InvalidResponse("Stopp ohne stopped".into()))
+        })
+    }
+
+    fn check(&self) -> BoxFuture<'_, Result<(), TimingError>> {
+        Box::pin(async move { self.running().await.map(|_| ()) })
+    }
+
+    fn projects(&self) -> BoxFuture<'_, Result<Vec<TimingProject>, TimingError>> {
+        Box::pin(async move {
+            let data = self
+                .send(Method::GET, "/api/tracking/projects", None)
+                .await?;
+            let projects: Vec<Project> = serde_json::from_value(data)
+                .map_err(|e| TimingError::InvalidResponse(format!("Projektliste ({e})")))?;
+            Ok(projects.into_iter().map(|p| project(p.path)).collect())
+        })
+    }
+
+    fn all_projects(&self) -> BoxFuture<'_, Result<Vec<TimingProject>, TimingError>> {
+        self.projects()
+    }
+
+    fn report<'a>(
+        &'a self,
+        _from: OffsetDateTime,
+        _to: OffsetDateTime,
+        _projects: &'a [String],
+    ) -> BoxFuture<'a, Result<Vec<ProjectTime>, TimingError>> {
+        Box::pin(async {
+            Err(TimingError::InvalidResponse(
+                "Zielstunden gibt es mit r-worktime noch nicht".into(),
+            ))
+        })
+    }
+}
+
+fn project(path: String) -> TimingProject {
+    let title_chain: Vec<String> = path
+        .split(SEPARATOR)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    TimingProject {
+        title: title_chain.last().cloned().unwrap_or_else(|| path.clone()),
+        title_chain,
+        self_ref: path,
+        color: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_paths_become_title_chains() {
+        let p = project("Arbeit ▸ Kunde ▸ Wartung".into());
+        assert_eq!(p.self_ref, "Arbeit ▸ Kunde ▸ Wartung");
+        assert_eq!(p.title, "Wartung");
+        assert_eq!(p.title_chain, ["Arbeit", "Kunde", "Wartung"]);
+    }
+}

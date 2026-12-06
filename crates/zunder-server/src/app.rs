@@ -55,6 +55,7 @@ use crate::settings::{
 };
 use crate::suggest::{self, JevSettings, JevStored, JevUpdate, Suggestion, JEV_PREFIX};
 use crate::timing::{TimingApi, TimingClient, TimingProject};
+use crate::worktime::WorktimeClient;
 
 /// Node ID of the server's own clock.
 pub const SERVER_NODE: &str = "server";
@@ -298,11 +299,16 @@ impl TimingState {
     fn new(config: &Config, http: &reqwest::Client, overrides: TimingOverrides) -> Self {
         let effective = EffectiveTiming::resolve(config.timing.as_ref(), &overrides);
         let bridge = effective.token.map(|token| TimingBridge {
-            api: Arc::new(TimingClient::new(
-                http.clone(),
-                &config.timing_base_url,
-                token,
-            )) as Arc<dyn TimingApi>,
+            api: match &config.worktime_url {
+                Some(url) => {
+                    Arc::new(WorktimeClient::new(http.clone(), url, token)) as Arc<dyn TimingApi>
+                }
+                None => Arc::new(TimingClient::new(
+                    http.clone(),
+                    &config.timing_base_url,
+                    token,
+                )),
+            },
             project: effective.project,
         });
         Self { overrides, bridge }

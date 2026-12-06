@@ -117,6 +117,7 @@ Dann `https://zunder.rubeen.dev` im Browser öffnen, über Pocket-ID anmelden un
 | `ZUNDER_SESSION_SECRET` | zufällig | `.env`, generiert |
 | `ZUNDER_TIMING_TOKEN` | Timing-API-Token | `.env`, optional (leer = aus); ein Token aus den **Einstellungen** der Web-UI hat Vorrang |
 | `ZUNDER_TIMING_PROJECT` | Timing-Projekt für Flammen: Self-Link (z. B. `/projects/1`) oder Projekttitel, wird unverändert an Timing gegeben (eine reine Zahl liest Timing als Titel) | `.env`, optional; ein Projekt aus den **Einstellungen** hat Vorrang |
+| `ZUNDER_WORKTIME_URL` | Adresse von r-worktime; gesetzt, startet und stoppt die Flammen-Brücke den Timer dort statt in Timing. Token (API-Token aus r-worktime, **Einstellungen → Erfassung & API**) und Projekt (Pfad wie `Arbeit ▸ Kunde`) stehen in denselben Feldern wie bei Timing. Zielstunden gibt es mit r-worktime noch nicht | `.env`, optional (leer = Timing) |
 | `ZUNDER_GITHUB_TOKEN` | GitHub-Token, mit dem der Server den Status verlinkter PRs liest: Fine-grained Token mit Lesezugriff auf *Pull requests* und *Commit statuses* der betroffenen Repos, oder ein klassischer Token mit `repo` (liest auch die Checks der CI) | `.env`, optional (leer = PR-Links ohne Status); ein Token aus den **Einstellungen** der Web-UI hat Vorrang |
 | `ZUNDER_BOOTSTRAP_TOKEN` | fester API-Token `zt_…` | nicht gesetzt; nur für Tests oder eine Inbetriebnahme ohne Web-Login |
 | `ZUNDER_DEV_AUTH` | `true` = Login ohne OIDC | **nie in Produktion**, nur lokal |
