@@ -20,14 +20,21 @@
 //!   local dates of the week; `byProject` holds minutes per exact path, so
 //!   child projects do not count, as with Timing. Goals name projects by
 //!   path ([`zunder_core::model::worktime_project_path`]).
+//! - **areas**: `PUT /api/tracking/areas` with the complete list of live
+//!   areas ([`areas_of`]); r-worktime archives areas missing from it. The
+//!   app pushes after every change to areas, at startup and when the
+//!   settings are saved or checked ([`crate::app`]).
 
 use futures_util::future::BoxFuture;
 use reqwest::Method;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use url::Url;
 
 use time::OffsetDateTime;
+use zunder_core::ids::Id;
+use zunder_core::state::State;
+use zunder_core::AreaState;
 
 use crate::timing::{ProjectTime, StartTimer, TimingApi, TimingEntry, TimingError, TimingProject};
 
@@ -49,6 +56,34 @@ struct Timer {
 #[derive(Deserialize)]
 struct Project {
     path: String,
+}
+
+/// One area as `PUT /api/tracking/areas` expects it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AreaPush {
+    pub zunder_area_id: Id,
+    pub name: String,
+    pub sort: usize,
+    pub archived: bool,
+}
+
+/// All live areas for r-worktime. Zunder keeps no order of its own, so
+/// `sort` follows the name, as in `list_structure`; deleted areas are left
+/// out (r-worktime archives them).
+pub fn areas_of(state: &State) -> Vec<AreaPush> {
+    let mut areas: Vec<_> = state.live_areas().collect();
+    areas.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    areas
+        .into_iter()
+        .enumerate()
+        .map(|(sort, a)| AreaPush {
+            zunder_area_id: a.id,
+            name: a.name,
+            sort,
+            archived: a.state != AreaState::Active,
+        })
+        .collect()
 }
 
 impl WorktimeClient {
@@ -100,6 +135,17 @@ impl WorktimeClient {
         json.get("data")
             .cloned()
             .ok_or_else(|| TimingError::InvalidResponse("Antwort ohne data".into()))
+    }
+
+    /// Replaces the areas mirrored in r-worktime with `areas` (the whole list).
+    pub async fn push_areas(&self, areas: &[AreaPush]) -> Result<(), TimingError> {
+        self.send(
+            Method::PUT,
+            "/api/tracking/areas",
+            Some(json!({ "areas": areas })),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Start time of the running timer, `None` if none runs.
