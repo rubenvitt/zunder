@@ -4,17 +4,20 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use url::Url;
 use zunder_server::config::TimingConfig;
 
-use common::{api_token, mcp_ok, TestServer};
+use common::{api_token, mcp_ok, Auth, TestServer, BOOTSTRAP};
+use zunder_core::ids::Id;
+use zunder_core::EntityKind;
 
 #[derive(Default)]
 struct MockState {
@@ -23,6 +26,11 @@ struct MockState {
     auth: Option<String>,
     running: Option<String>,
     next: u32,
+    /// Bodies of `PUT /api/tracking/areas`, apart from `calls`: the pushes
+    /// arrive in the background.
+    areas: Vec<Value>,
+    /// Answer areas pushes with 404, like r-worktime without the endpoint.
+    no_areas_endpoint: bool,
 }
 
 #[derive(Clone, Default)]
@@ -40,6 +48,7 @@ impl Worktime {
             )
             .route("/api/tracking/projects", get(projects))
             .route("/api/tracking/summary", get(summary))
+            .route("/api/tracking/areas", put(push_areas))
             .with_state(mock.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         (mock, base)
@@ -64,6 +73,17 @@ impl Worktime {
         s.next += 1;
         s.running = Some(format!("2026-12-06T10:0{}:00.000Z", s.next));
     }
+}
+
+/// Waits until the latest areas push satisfies `done` and returns it.
+async fn pushed(mock: &Worktime, done: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..200 {
+        if let Some(last) = mock.0.lock().unwrap().areas.last().filter(|b| done(b)) {
+            return last.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no matching areas push: {:?}", mock.0.lock().unwrap().areas);
 }
 
 fn timer(start: &str) -> Value {
@@ -118,6 +138,22 @@ async fn summary(State(mock): State<Worktime>, headers: HeaderMap) -> Response {
         }}}),
     )
     .into_response()
+}
+
+async fn push_areas(
+    State(mock): State<Worktime>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let mut s = mock.0.lock().unwrap();
+    s.auth = headers
+        .get(header::AUTHORIZATION)
+        .map(|v| v.to_str().unwrap().to_owned());
+    s.areas.push(body.clone());
+    if s.no_areas_endpoint {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "Not Found"}))).into_response();
+    }
+    Json(json!({"success": true, "data": body["areas"]})).into_response()
 }
 
 async fn with_worktime() -> (TestServer, Worktime) {
@@ -247,4 +283,96 @@ async fn goal_hours_from_worktime_paths() {
     // Only the exact path counts, not its child project.
     assert_eq!(row["timing_minutes"], 90);
     assert!(mock.calls().contains(&"GET summary".to_owned()));
+}
+
+async fn area(s: &TestServer, t: &str, name: &str) -> String {
+    let r = mcp_ok(s, t, "create_area", json!({"name": name})).await;
+    r["area"]["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn areas_are_pushed_at_startup_and_after_every_change() {
+    let (s, mock) = with_worktime().await;
+    // At startup, still without areas.
+    assert_eq!(pushed(&mock, |_| true).await, json!({"areas": []}));
+    assert_eq!(
+        mock.0.lock().unwrap().auth.as_deref(),
+        Some("Bearer rwt_test")
+    );
+
+    let t = api_token(&s, "claude").await;
+    let sport = area(&s, &t, "Sport").await;
+    let familie = area(&s, &t, "Familie").await;
+    // Sorted by name; `sort` is the position.
+    let body = pushed(&mock, |b| b["areas"].as_array().unwrap().len() == 2).await;
+    assert_eq!(
+        body,
+        json!({"areas": [
+            {"zunderAreaId": familie, "name": "Familie", "sort": 0, "archived": false},
+            {"zunderAreaId": sport, "name": "Sport", "sort": 1, "archived": false},
+        ]})
+    );
+
+    // Renaming moves the area.
+    mcp_ok(
+        &s,
+        &t,
+        "update_area",
+        json!({"area_id": sport, "name": "Bewegung"}),
+    )
+    .await;
+    let body = pushed(&mock, |b| b["areas"][0]["name"] == "Bewegung").await;
+    assert_eq!(body["areas"][0]["zunderAreaId"], sport.as_str());
+    assert_eq!(body["areas"][1]["sort"], 1);
+
+    // Archived areas stay in the list.
+    mcp_ok(
+        &s,
+        &t,
+        "update_area",
+        json!({"area_id": familie, "state": "archived"}),
+    )
+    .await;
+    let body = pushed(&mock, |b| b["areas"][1]["archived"] == true).await;
+    assert_eq!(body["areas"][1]["zunderAreaId"], familie.as_str());
+
+    // Deleted areas are left out; r-worktime archives them.
+    let mut clock = common::client_clock();
+    let ops = common::ops(&mut clock, |b| {
+        b.delete(EntityKind::Area, Id::parse(&familie).unwrap());
+    });
+    assert_eq!(
+        s.push(Auth::Bearer(BOOTSTRAP), &ops).await.status,
+        StatusCode::OK
+    );
+    let body = pushed(&mock, |b| b["areas"].as_array().unwrap().len() == 1).await;
+    assert_eq!(body["areas"][0]["zunderAreaId"], sport.as_str());
+}
+
+#[tokio::test]
+async fn areas_push_without_the_endpoint_changes_nothing() {
+    let (s, mock) = with_worktime().await;
+    mock.0.lock().unwrap().no_areas_endpoint = true;
+    let t = api_token(&s, "claude").await;
+    let sport = area(&s, &t, "Sport").await;
+    pushed(&mock, |b| b["areas"].as_array().unwrap().len() == 1).await;
+    mcp_ok(
+        &s,
+        &t,
+        "update_area",
+        json!({"area_id": sport, "state": "archived"}),
+    )
+    .await;
+    pushed(&mock, |b| b["areas"][0]["archived"] == true).await;
+    let r = mcp_ok(&s, &t, "list_structure", json!({"include_archived": true})).await;
+    assert_eq!(r["areas"][0]["state"], "archived", "{r}");
+}
+
+#[tokio::test]
+async fn checking_the_connection_pushes_the_areas() {
+    let (s, mock) = with_worktime().await;
+    pushed(&mock, |_| true).await;
+    mock.0.lock().unwrap().areas.clear();
+    s.app.check_timing().await.unwrap();
+    pushed(&mock, |_| true).await;
 }

@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, Weak};
 
 use anyhow::Context;
 use rusqlite::Connection;
@@ -55,7 +55,7 @@ use crate::settings::{
 };
 use crate::suggest::{self, JevSettings, JevStored, JevUpdate, Suggestion, JEV_PREFIX};
 use crate::timing::{TimingApi, TimingClient, TimingProject};
-use crate::worktime::WorktimeClient;
+use crate::worktime::{self, WorktimeClient};
 
 /// Node ID of the server's own clock.
 pub const SERVER_NODE: &str = "server";
@@ -256,6 +256,9 @@ struct Inner {
     hours: HoursCache,
     /// PR status reader (environment plus settings).
     github: RwLock<GithubState>,
+    /// Woken when the areas or the worktime connection change; see
+    /// [`push_areas_to_worktime`].
+    areas_changed: Arc<Notify>,
 }
 
 /// The GitHub token as configured right now.
@@ -293,16 +296,22 @@ pub struct TimingBridge {
 struct TimingState {
     overrides: TimingOverrides,
     bridge: Option<TimingBridge>,
+    /// The same client as `bridge.api` if r-worktime is the backend; it
+    /// also receives the areas.
+    worktime: Option<Arc<WorktimeClient>>,
 }
 
 impl TimingState {
     fn new(config: &Config, http: &reqwest::Client, overrides: TimingOverrides) -> Self {
         let effective = EffectiveTiming::resolve(config.timing.as_ref(), &overrides);
+        let worktime = config
+            .worktime_url
+            .as_ref()
+            .zip(effective.token.clone())
+            .map(|(url, token)| Arc::new(WorktimeClient::new(http.clone(), url, token)));
         let bridge = effective.token.map(|token| TimingBridge {
-            api: match &config.worktime_url {
-                Some(url) => {
-                    Arc::new(WorktimeClient::new(http.clone(), url, token)) as Arc<dyn TimingApi>
-                }
+            api: match &worktime {
+                Some(client) => client.clone() as Arc<dyn TimingApi>,
                 None => Arc::new(TimingClient::new(
                     http.clone(),
                     &config.timing_base_url,
@@ -311,7 +320,37 @@ impl TimingState {
             },
             project: effective.project,
         });
-        Self { overrides, bridge }
+        Self {
+            overrides,
+            bridge,
+            worktime,
+        }
+    }
+}
+
+/// Pushes the areas to r-worktime whenever `changed` is woken, one push at
+/// a time, so an older list never overtakes a newer one; changes during a
+/// push lead to one more. Errors are only logged (r-worktime without the
+/// endpoint answers 404). Holds the app weakly and ends with it.
+async fn push_areas_to_worktime(
+    inner: Weak<Inner>,
+    changed: Arc<Notify>,
+    shutdown: CancellationToken,
+) {
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => return,
+            () = changed.notified() => {}
+        }
+        let Some(inner) = inner.upgrade() else { return };
+        let client = read_lock(&inner.timing).worktime.clone();
+        let Some(client) = client else { continue };
+        let areas = worktime::areas_of(&inner.read_materialized().state);
+        drop(inner);
+        match client.push_areas(&areas).await {
+            Ok(()) => tracing::debug!(areas = areas.len(), "areas pushed to r-worktime"),
+            Err(e) => tracing::warn!(error = %e, "pushing areas to r-worktime failed"),
+        }
     }
 }
 
@@ -368,7 +407,16 @@ impl App {
         config: Config,
         http: reqwest::Client,
     ) -> anyhow::Result<App> {
-        tokio::task::spawn_blocking(move || Self::open_blocking(config, http)).await?
+        let app = tokio::task::spawn_blocking(move || Self::open_blocking(config, http)).await??;
+        let inner = &app.inner;
+        // Once at startup, then after every change.
+        inner.areas_changed.notify_one();
+        tokio::spawn(push_areas_to_worktime(
+            Arc::downgrade(inner),
+            inner.areas_changed.clone(),
+            inner.shutdown.clone(),
+        ));
+        Ok(app)
     }
 
     fn open_blocking(config: Config, http: reqwest::Client) -> anyhow::Result<App> {
@@ -435,6 +483,7 @@ impl App {
                 timing: RwLock::new(timing),
                 hours: HoursCache::default(),
                 github: RwLock::new(github),
+                areas_changed: Arc::default(),
                 http,
                 config,
             }),
@@ -621,6 +670,7 @@ impl App {
             *inner.timing.write().unwrap_or_else(PoisonError::into_inner) = state;
             // Another token or flame project: reports asked before no longer apply.
             inner.hours.clear();
+            inner.areas_changed.notify_one();
             drop(writer);
             tracing::info!("Timing settings changed");
             Ok(app.timing_settings())
@@ -633,6 +683,7 @@ impl App {
         let bridge = self
             .timing()
             .ok_or_else(|| AppError::Conflict("Timing ist nicht eingerichtet.".into()))?;
+        self.inner.areas_changed.notify_one();
         Ok(match bridge.api.check().await {
             Ok(()) => TimingCheck {
                 ok: true,
@@ -1819,6 +1870,13 @@ impl Inner {
             }
             // No subscribers is fine.
             let _ = self.events.send(cursor);
+            if outcome
+                .new_ops
+                .iter()
+                .any(|op| op.entity == EntityKind::Area)
+            {
+                self.areas_changed.notify_one();
+            }
             // The push is stored; a failure here only delays the references
             // until the next push or restart.
             if let Err(e) = self.assign_refs(conn, clock, Scope::Ops(&outcome.new_ops)) {
