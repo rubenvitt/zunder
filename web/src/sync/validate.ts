@@ -274,7 +274,7 @@ const FIELD_LABELS: Record<string, string> = {
   lead_per_week: `Mal pro Woche (ganze Zahl von 1 bis ${MAX_LEAD_PER_WEEK})`,
   starts_on: "Beginn (Datum JJJJ-MM-TT)",
   ends_on: "Ende (Datum JJJJ-MM-TT)",
-  timing_projects: `Timing-Projekte (verschiedene Self-Links wie /projects/123, höchstens ${MAX_TIMING_PROJECTS})`,
+  timing_projects: `Projekte (verschiedene Timing-Self-Links wie /projects/123 oder r-worktime-Pfade wie „Arbeit ▸ Kunde“, höchstens ${MAX_TIMING_PROJECTS})`,
 };
 
 const label = (field: string) => FIELD_LABELS[field] ?? `„${field}“`;

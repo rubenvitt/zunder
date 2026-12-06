@@ -81,9 +81,19 @@ export const MAX_LEAD_PER_WEEK = 99;
 /** Most Timing projects one goal may name (core: model::MAX_TIMING_PROJECTS). */
 export const MAX_TIMING_PROJECTS = 50;
 
-/** A Timing project self link `/projects/<digits>` (core: model::is_timing_project_ref). */
+/**
+ * A goal's project: Timing self link `/projects/<digits>` or an r-worktime path
+ * as r-worktime writes it, `Arbeit ▸ Kunde` (core: model::is_timing_project_ref).
+ */
 export function isTimingProjectRef(v: unknown): v is string {
-  return typeof v === "string" && /^\/projects\/[0-9]+$/.test(v);
+  if (typeof v !== "string") return false;
+  if (/^\/projects\/[0-9]+$/.test(v)) return true;
+  const path = v
+    .split("▸")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+    .join(" ▸ ");
+  return path === v && path.length > 0 && !path.startsWith("/") && [...path].length <= 500 && !/[\u0000-\u001f\u007f-\u009f]/.test(path);
 }
 export const TASK_TYPES: readonly TaskType[] = ["aufgabe", "bug", "feature"];
 export const TASK_STATUSES: readonly TaskStatus[] = ["open", "in_progress", "feedback", "review", "blocked", "done", "dropped"];

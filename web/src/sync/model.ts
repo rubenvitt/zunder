@@ -192,7 +192,7 @@ function plainDate(v: JsonValue | undefined): string | null {
   return typeof v === "string" && isDateOnly(v) ? v : null;
 }
 
-/** A list of Timing project self links; anything else counts as none. */
+/** A list of goal projects (Timing self links or r-worktime paths); anything else counts as none. */
 function timingProjects(v: JsonValue | undefined): string[] {
   return Array.isArray(v) && v.every(isTimingProjectRef) ? [...v] : [];
 }
