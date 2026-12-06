@@ -623,8 +623,9 @@ fn goal_fields(nullable: bool) -> Vec<(&'static str, Value)> {
             "timing_projects",
             json!({
                 "type": if nullable { json!(["array", "null"]) } else { json!("array") },
-                "description": "Timing-Projekte, deren Zeiteinträge auf das Ziel einzahlen: Self-Links wie \
-                    /projects/123 (auch API-URL oder Nummer), ohne Unterprojekte; soll ein Unterprojekt \
+                "description": "Projekte, deren Zeiteinträge auf das Ziel einzahlen: bei Timing Self-Links wie \
+                    /projects/123 (auch API-URL oder Nummer), bei r-worktime Pfade wie „Arbeit ▸ Kunde“; \
+                    ohne Unterprojekte; soll ein Unterprojekt \
                     mitzählen, steht es selbst in der Liste. Ersetzt die ganze Liste, [] oder null entfernt \
                     sie. Nie das Flammen-Projekt; ein Projekt zählt für höchstens ein aktives Ziel. Claude \
                     pflegt das.",

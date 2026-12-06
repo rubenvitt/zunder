@@ -39,6 +39,7 @@ impl Worktime {
                 get(running).post(start_timer).delete(stop_timer),
             )
             .route("/api/tracking/projects", get(projects))
+            .route("/api/tracking/summary", get(summary))
             .with_state(mock.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         (mock, base)
@@ -102,7 +103,20 @@ async fn projects(State(mock): State<Worktime>, headers: HeaderMap) -> Response 
     Json(json!({"success": true, "data": [
         {"path": "Arbeit ▸ Kunde", "kind": "work"},
         {"path": "Privat", "kind": "personal"},
+        {"path": "Privat ▸ Blog", "kind": "personal"},
     ]}))
+    .into_response()
+}
+
+async fn summary(State(mock): State<Worktime>, headers: HeaderMap) -> Response {
+    drop(mock.record("GET summary", &headers));
+    Json(
+        json!({"success": true, "data": {"totalMinutes": 150, "byProject": {
+            "Privat ▸ Blog": 90,
+            "Privat ▸ Blog ▸ Entwürfe": 30,
+            "Arbeit ▸ Kunde": 30,
+        }}}),
+    )
     .into_response()
 }
 
@@ -190,4 +204,47 @@ async fn html_from_a_proxy_is_not_success() {
     .await;
     let check = s.app.check_timing().await.unwrap();
     assert!(!check.ok);
+}
+
+#[tokio::test]
+async fn goal_hours_from_worktime_paths() {
+    let (s, mock) = with_worktime().await;
+    let t = api_token(&s, "claude").await;
+
+    // Paths are normalized like r-worktime writes them.
+    let r = mcp_ok(
+        &s,
+        &t,
+        "create_goal",
+        json!({"name": "Blog", "timing_projects": ["Privat▸Blog"]}),
+    )
+    .await;
+    assert_eq!(r["goal"]["timing_projects"], json!(["Privat ▸ Blog"]));
+    assert_eq!(r["warnings"], json!([]));
+    let blog = r["goal"]["id"].as_str().unwrap().to_owned();
+
+    // The flame project (a path in the settings) is refused.
+    let (code, message) = common::mcp_err(
+        &s,
+        &t,
+        "create_goal",
+        json!({"name": "Flammen", "timing_projects": ["Arbeit ▸ Kunde"]}),
+    )
+    .await;
+    assert_eq!(code, "invalid_arguments");
+    assert!(message.contains("Flammen-Projekt"), "{message}");
+
+    mock.calls();
+    let r = mcp_ok(&s, &t, "goal_input", json!({})).await;
+    assert_eq!(r["timing_status"], "ok", "{r}");
+    let row = r["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["goal_id"] == blog)
+        .unwrap()
+        .clone();
+    // Only the exact path counts, not its child project.
+    assert_eq!(row["timing_minutes"], 90);
+    assert!(mock.calls().contains(&"GET summary".to_owned()));
 }

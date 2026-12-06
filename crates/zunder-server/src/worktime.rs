@@ -16,9 +16,10 @@
 //! - **check**: the same `GET`.
 //! - **projects**: `GET /api/tracking/projects`, paths split at `▸`;
 //!   r-worktime archives nothing, so `all_projects` is the same list.
-//! - **report** (goal hours) is not supported: goals name Timing projects
-//!   by numeric self link, which r-worktime does not have. Goal hours show
-//!   as unavailable.
+//! - **report** (goal hours): `GET /api/tracking/summary?from&to` with the
+//!   local dates of the week; `byProject` holds minutes per exact path, so
+//!   child projects do not count, as with Timing. Goals name projects by
+//!   path ([`zunder_core::model::worktime_project_path`]).
 
 use futures_util::future::BoxFuture;
 use reqwest::Method;
@@ -169,15 +170,41 @@ impl TimingApi for WorktimeClient {
 
     fn report<'a>(
         &'a self,
-        _from: OffsetDateTime,
-        _to: OffsetDateTime,
-        _projects: &'a [String],
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+        projects: &'a [String],
     ) -> BoxFuture<'a, Result<Vec<ProjectTime>, TimingError>> {
-        Box::pin(async {
-            Err(TimingError::InvalidResponse(
-                "Zielstunden gibt es mit r-worktime noch nicht".into(),
-            ))
+        Box::pin(async move {
+            // shortcut: whole local days and minutes per entry as r-worktime sums them; enough for goal hours
+            let path = format!(
+                "/api/tracking/summary?from={}&to={}",
+                from.date(),
+                to.date()
+            );
+            let data = self.send(Method::GET, &path, None).await?;
+            let by_project = data
+                .get("byProject")
+                .and_then(Value::as_object)
+                .ok_or_else(|| TimingError::InvalidResponse("Auswertung ohne byProject".into()))?;
+            Ok(projects
+                .iter()
+                .filter_map(|p| {
+                    let minutes = by_project.get(p)?.as_f64()?;
+                    Some(ProjectTime {
+                        project: p.clone(),
+                        seconds: minutes * 60.0,
+                    })
+                })
+                .collect())
         })
+    }
+
+    fn project_ref(&self, input: &str) -> Option<String> {
+        zunder_core::model::worktime_project_path(input)
+    }
+
+    fn setting_ref(&self, setting: &str) -> Option<String> {
+        self.project_ref(setting)
     }
 }
 

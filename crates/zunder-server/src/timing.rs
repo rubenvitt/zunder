@@ -114,6 +114,19 @@ pub trait TimingApi: Send + Sync {
     /// All projects, archived ones included.
     fn all_projects(&self) -> BoxFuture<'_, Result<Vec<TimingProject>, TimingError>>;
 
+    /// A goal project as named by a user or a project list, normalized to
+    /// the reference this backend reports under; `None`: no project.
+    fn project_ref(&self, input: &str) -> Option<String>;
+
+    /// The flame project setting as reference without asking the backend;
+    /// `None` when that needs a lookup (a Timing project title).
+    fn setting_ref(&self, setting: &str) -> Option<String> {
+        setting
+            .contains("/projects/")
+            .then(|| self.project_ref(setting))
+            .flatten()
+    }
+
     /// Seconds of time entries per project in `[from, to]`, for exactly
     /// these projects (no child projects, no app usage). Projects without
     /// time may be missing.
@@ -371,6 +384,10 @@ impl TimingApi for TimingClient {
 
     fn all_projects(&self) -> BoxFuture<'_, Result<Vec<TimingProject>, TimingError>> {
         Box::pin(async move { self.list_all_projects().await })
+    }
+
+    fn project_ref(&self, input: &str) -> Option<String> {
+        project_path(input)
     }
 
     fn report<'a>(
