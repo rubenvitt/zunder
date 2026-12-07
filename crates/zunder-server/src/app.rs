@@ -331,9 +331,10 @@ impl TimingState {
     }
 }
 
-/// Pushes the goals with their moves per week to r-worktime whenever
-/// `changed` is woken, one push at a time like [`push_areas_to_worktime`].
-/// Task changes wake it too, since they change the moves.
+/// Pushes the goals with their moves per week, then the Phönix weeks, to
+/// r-worktime whenever `changed` is woken, one push at a time like
+/// [`push_areas_to_worktime`]. Task changes wake it too, since they change
+/// the moves and the fires; one loop, since `Notify` wakes only one waiter.
 async fn push_goals_to_worktime(
     inner: Weak<Inner>,
     changed: Arc<Notify>,
@@ -347,11 +348,21 @@ async fn push_goals_to_worktime(
         let Some(inner) = inner.upgrade() else { return };
         let client = read_lock(&inner.timing).worktime.clone();
         let Some(client) = client else { continue };
-        let goals = worktime::goals_of(&inner.read_materialized().state, &ServerZone);
+        let (goals, phoenix) = {
+            let mat = inner.read_materialized();
+            (
+                worktime::goals_of(&mat.state, &ServerZone),
+                worktime::phoenix_of(&mat.state),
+            )
+        };
         drop(inner);
         match client.push_goals(&goals).await {
             Ok(()) => tracing::debug!(goals = goals.len(), "goals pushed to r-worktime"),
             Err(e) => tracing::warn!(error = %e, "pushing goals to r-worktime failed"),
+        }
+        match client.push_phoenix(&phoenix).await {
+            Ok(()) => tracing::debug!(weeks = phoenix.len(), "phoenix pushed to r-worktime"),
+            Err(e) => tracing::warn!(error = %e, "pushing phoenix to r-worktime failed"),
         }
     }
 }

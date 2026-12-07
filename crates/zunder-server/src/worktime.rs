@@ -30,6 +30,8 @@
 //!   the goal's whole life. r-worktime replaces its copy with it. The app
 //!   pushes after every change to goals or tasks, at startup and when the
 //!   settings are saved or checked.
+//! - **phoenix**: `PUT /api/tracking/phoenix` with steps and flames per fire
+//!   ([`phoenix_of`]), right after the goals and on the same triggers.
 
 use futures_util::future::BoxFuture;
 use reqwest::Method;
@@ -42,7 +44,7 @@ use std::collections::BTreeMap;
 use time::OffsetDateTime;
 use zunder_core::ids::Id;
 use zunder_core::model::{format_date, worktime_project_path};
-use zunder_core::planning::goal_done_by_week;
+use zunder_core::planning::{goal_done_by_week, phoenix_by_fire};
 use zunder_core::recurrence::LocalZone;
 use zunder_core::state::State;
 use zunder_core::{AreaState, GoalState};
@@ -152,6 +154,34 @@ pub fn goals_of(state: &State, zone: &impl LocalZone) -> Vec<GoalPush> {
         .collect()
 }
 
+/// Phönix of one fire (ISO week) as `PUT /api/tracking/phoenix` expects it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoenixPush {
+    /// `JJJJ-Www`
+    pub week: String,
+    pub steps: u32,
+    pub steps_done: u32,
+    pub flames: u32,
+    pub flames_done: u32,
+    pub flame_minutes: u32,
+}
+
+/// Phönix of every fire for r-worktime, oldest first.
+pub fn phoenix_of(state: &State) -> Vec<PhoenixPush> {
+    phoenix_by_fire(state)
+        .into_iter()
+        .map(|(week, f)| PhoenixPush {
+            week: week.to_string(),
+            steps: f.steps,
+            steps_done: f.steps_done,
+            flames: f.flames,
+            flames_done: f.flames_done,
+            flame_minutes: f.flame_minutes,
+        })
+        .collect()
+}
+
 impl WorktimeClient {
     pub fn new(http: reqwest::Client, base_url: &Url, token: impl Into<String>) -> Self {
         Self {
@@ -209,6 +239,17 @@ impl WorktimeClient {
             Method::PUT,
             "/api/tracking/goals",
             Some(json!({ "goals": goals })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Replaces the Phönix weeks mirrored in r-worktime with `weeks` (the whole list).
+    pub async fn push_phoenix(&self, weeks: &[PhoenixPush]) -> Result<(), TimingError> {
+        self.send(
+            Method::PUT,
+            "/api/tracking/phoenix",
+            Some(json!({ "weeks": weeks })),
         )
         .await
         .map(|_| ())
