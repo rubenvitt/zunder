@@ -25,7 +25,7 @@ use time::{Date, Duration, OffsetDateTime};
 use crate::balance::week_of_completion;
 use crate::hlc::Hlc;
 use crate::ids::Id;
-use crate::model::{format_date, Due, GoalState, IsoWeek, Task, TaskStatus, Weight};
+use crate::model::{format_date, Due, GoalState, IsoWeek, PhoenixRole, Task, TaskStatus, Weight};
 use crate::op::EntityKind;
 use crate::recurrence::{resolve_local, to_local, LocalZone};
 use crate::state::State;
@@ -426,6 +426,50 @@ pub fn goal_done_by_week(
     result
 }
 
+/// Phönix of one fire (ISO week): its steps and flames, dropped ones left out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FireSummary {
+    pub steps: u32,
+    pub steps_done: u32,
+    pub flames: u32,
+    pub flames_done: u32,
+    /// Finished flame minutes of the fire's flames, whenever they burned;
+    /// a running flame counts once it stops.
+    pub flame_minutes: u32,
+}
+
+/// [`FireSummary`] per fire of all live tasks with a Phönix marker. Fires
+/// whose tasks are all dropped are missing.
+pub fn phoenix_by_fire(state: &State) -> BTreeMap<IsoWeek, FireSummary> {
+    let mut result: BTreeMap<IsoWeek, FireSummary> = BTreeMap::new();
+    for task in state.live_tasks() {
+        let Some(phoenix) = task.phoenix else {
+            continue;
+        };
+        if task.status == TaskStatus::Dropped {
+            continue;
+        }
+        let fire = result.entry(phoenix.fire).or_default();
+        let done = u32::from(task.status == TaskStatus::Done);
+        match phoenix.role {
+            PhoenixRole::FeuerSchritt => {
+                fire.steps += 1;
+                fire.steps_done += done;
+            }
+            PhoenixRole::Flamme => {
+                fire.flames += 1;
+                fire.flames_done += done;
+                fire.flame_minutes += task
+                    .flame_log
+                    .iter()
+                    .map(|f| whole_minutes(f.start, f.end))
+                    .sum::<u32>();
+            }
+        }
+    }
+    result
+}
+
 // ----- Logbuch --------------------------------------------------------------
 
 /// A task in the Logbuch with its flame minutes on that day.
@@ -537,7 +581,7 @@ mod tests {
     use super::*;
     use crate::builder::{NewTask, OpBatch};
     use crate::hlc::{Clock, NodeId};
-    use crate::model::FlameInterval;
+    use crate::model::{FlameInterval, Phoenix};
     use crate::recurrence::FixedZone;
 
     fn cet() -> FixedZone {
@@ -589,6 +633,52 @@ mod tests {
         // A clock behind the start does not count negative minutes.
         let before = datetime!(2026-11-23 09:59 UTC);
         assert_eq!(flames(&task, before).map(|(_, m)| m).last(), Some(0));
+    }
+
+    #[test]
+    fn phoenix_counts_steps_and_finished_flame_minutes_per_fire() {
+        let mut clock = Clock::new(NodeId::new("t").unwrap());
+        let mut batch = OpBatch::new(&mut clock, 1_790_000_000_000);
+        let w49 = IsoWeek::parse("2026-W49").unwrap();
+        let w50 = IsoWeek::parse("2026-W50").unwrap();
+        let marked = |title: &str, role, fire, status| NewTask {
+            phoenix: Some(Phoenix { role, fire }),
+            ..NewTask::new(title).with_status(status)
+        };
+        let (step, flame) = (PhoenixRole::FeuerSchritt, PhoenixRole::Flamme);
+        batch.create_task(marked("Schritt", step, w49, TaskStatus::Done));
+        batch.create_task(marked("Offen", step, w49, TaskStatus::Open));
+        batch.create_task(marked("Verworfen", step, w49, TaskStatus::Dropped));
+        let gone = batch.create_task(marked("Gelöscht", step, w49, TaskStatus::Done));
+        batch.delete(EntityKind::Task, gone);
+        let burned = batch.create_task(marked("Flamme", flame, w49, TaskStatus::Done));
+        batch.set_task(
+            burned,
+            "flame_log",
+            serde_json::json!([
+                {"start": "2026-12-01T08:00:00Z", "end": "2026-12-01T09:30:59Z"},
+                {"start": "2026-12-09T08:00:00Z", "end": "2026-12-09T08:20:00Z"},
+            ]),
+        );
+        let running = batch.create_task(marked("Brennt", flame, w49, TaskStatus::InProgress));
+        batch.set_task(running, "flame_started_at", "2026-12-02T08:00:00Z");
+        batch.create_task(marked("Nur", flame, w50, TaskStatus::Dropped));
+        batch.create_task(NewTask::new("Ohne Phönix").with_status(TaskStatus::Done));
+        let state = State::from_ops(&batch.into_ops());
+
+        let fires = phoenix_by_fire(&state);
+        assert_eq!(
+            fires.get(&w49),
+            Some(&FireSummary {
+                steps: 2,
+                steps_done: 1,
+                flames: 2,
+                flames_done: 1,
+                // Minutes of another week count for the flame's fire; the running one not yet.
+                flame_minutes: 110,
+            })
+        );
+        assert_eq!(fires.len(), 1, "a fire with only dropped tasks is missing");
     }
 
     /// A goal, a deleted goal, a root with the goal and subtasks below it

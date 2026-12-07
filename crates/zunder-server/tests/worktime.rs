@@ -33,6 +33,8 @@ struct MockState {
     no_areas_endpoint: bool,
     /// Bodies of `PUT /api/tracking/goals`.
     goals: Vec<Value>,
+    /// Bodies of `PUT /api/tracking/phoenix`.
+    phoenix: Vec<Value>,
 }
 
 #[derive(Clone, Default)]
@@ -52,6 +54,7 @@ impl Worktime {
             .route("/api/tracking/summary", get(summary))
             .route("/api/tracking/areas", put(push_areas))
             .route("/api/tracking/goals", put(push_goals))
+            .route("/api/tracking/phoenix", put(push_phoenix))
             .with_state(mock.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         (mock, base)
@@ -173,6 +176,25 @@ async fn push_areas(
 async fn push_goals(State(mock): State<Worktime>, Json(body): Json<Value>) -> Response {
     mock.0.lock().unwrap().goals.push(body.clone());
     Json(json!({"success": true, "data": body["goals"]})).into_response()
+}
+
+async fn push_phoenix(State(mock): State<Worktime>, Json(body): Json<Value>) -> Response {
+    mock.0.lock().unwrap().phoenix.push(body.clone());
+    Json(json!({"success": true, "data": {"count": 0}})).into_response()
+}
+
+/// Waits until the latest Phönix push satisfies `done` and returns it.
+async fn pushed_phoenix(mock: &Worktime, done: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..200 {
+        if let Some(last) = mock.0.lock().unwrap().phoenix.last().filter(|b| done(b)) {
+            return last.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!(
+        "no matching phoenix push: {:?}",
+        mock.0.lock().unwrap().phoenix
+    );
 }
 
 async fn with_worktime() -> (TestServer, Worktime) {
@@ -455,4 +477,32 @@ async fn goals_are_pushed_with_their_moves_per_week() {
     )
     .await;
     pushed_goals(&mock, |b| b["goals"][0]["state"] == "closed").await;
+}
+
+#[tokio::test]
+async fn phoenix_is_pushed_per_fire() {
+    let (s, mock) = with_worktime().await;
+    assert_eq!(pushed_phoenix(&mock, |_| true).await, json!({"weeks": []}));
+
+    let t = api_token(&s, "claude").await;
+    for (title, role, status) in [
+        ("Schritt", "feuer_schritt", "done"),
+        ("Offen", "feuer_schritt", "open"),
+        ("Flamme", "flamme", "open"),
+    ] {
+        mcp_ok(
+            &s,
+            &t,
+            "create_task",
+            json!({"title": title, "status": status,
+                   "phoenix": {"role": role, "fire": "2026-W49"}}),
+        )
+        .await;
+    }
+    let body = pushed_phoenix(&mock, |b| b["weeks"][0]["flames"] == 1).await;
+    assert_eq!(
+        body,
+        json!({"weeks": [{"week": "2026-W49", "steps": 2, "stepsDone": 1, "flames": 1,
+                          "flamesDone": 0, "flameMinutes": 0}]})
+    );
 }
