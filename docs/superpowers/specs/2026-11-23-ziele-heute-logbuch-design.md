@@ -33,7 +33,7 @@ Hintergrund im Vault: `wiki/sources/steenfatt-der-beste-task-manager.md`, `wiki/
 - Review-Funktion in Zunder (ZUN-60). Stufe 1 liefert nur die Daten, die ein Review lesen kann.
 - KI-Vorschläge in Zunder für Ziel-Zuordnung oder Reihenfolge (ZUN-62).
 - Zeiterfassung jenseits der Flammen. Timing spiegelt nur die Flammen (`timing_ref`) und liefert keine eigenen Zahlen. Die Wahrheit sind die Flammen-Minuten in Zunder. **Nachgeholt in ZUN-66:** [Timing-Stunden pro Ziel](2026-11-24-timing-stunden-pro-ziel-design.md).
-- Die Anpassung des Skills `/tages-planung` selbst. Er liegt im Vault (`~/rnotes/_System/claude-skills/tages-planung/`) und wird nach dem Zunder-Teil angepasst. Stufe 1 liefert die MCP-Schnittstelle dafür.
+- Die Anpassung des Skills `/tages-planung` selbst. Er liegt im Vault und wird nach dem Zunder-Teil angepasst. Stufe 1 liefert die MCP-Schnittstelle dafür.
 
 **Gegen-Ziele** (Stufe 1 ist gescheitert, wenn sie technisch läuft, aber eines davon zeigt):
 
@@ -73,7 +73,7 @@ Synchronisiert wie `area`, `project` und `comment` (Feld-Operationen, LWW, Tombs
 | `rank` | Text, optional | Reihenfolge der Ziele in der Ansicht (gleiche Rangschlüssel wie bei Aufgaben) |
 | `deleted` | Tombstone | |
 
-Die Feuersturm-Ziele stammen aus `~/rnotes/20-lebensbereiche/Phönix-Progression/feuerstürme/Feuersturm 2026-Q4.md` (Abschnitte „Ziele“ und „Wochen-Tracker“). Das Zunder-Projekt „Ziele“ (Bereich Phönix) enthält nur Kandidaten für künftige Ziele und hat mit dieser Entität nichts zu tun.
+Die Feuersturm-Ziele stammen aus der Feuersturm-Notiz im Vault (Abschnitte „Ziele“ und „Wochen-Tracker“). Das Zunder-Projekt „Ziele“ (Bereich Phönix) enthält nur Kandidaten für künftige Ziele und hat mit dieser Entität nichts zu tun.
 
 ### 4.2 Neue Felder an der Aufgabe
 

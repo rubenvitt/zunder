@@ -31,6 +31,8 @@ struct MockState {
     areas: Vec<Value>,
     /// Answer areas pushes with 404, like r-worktime without the endpoint.
     no_areas_endpoint: bool,
+    /// Bodies of `PUT /api/tracking/goals`.
+    goals: Vec<Value>,
 }
 
 #[derive(Clone, Default)]
@@ -49,6 +51,7 @@ impl Worktime {
             .route("/api/tracking/projects", get(projects))
             .route("/api/tracking/summary", get(summary))
             .route("/api/tracking/areas", put(push_areas))
+            .route("/api/tracking/goals", put(push_goals))
             .with_state(mock.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         (mock, base)
@@ -84,6 +87,17 @@ async fn pushed(mock: &Worktime, done: impl Fn(&Value) -> bool) -> Value {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("no matching areas push: {:?}", mock.0.lock().unwrap().areas);
+}
+
+/// Waits until the latest goals push satisfies `done` and returns it.
+async fn pushed_goals(mock: &Worktime, done: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..200 {
+        if let Some(last) = mock.0.lock().unwrap().goals.last().filter(|b| done(b)) {
+            return last.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no matching goals push: {:?}", mock.0.lock().unwrap().goals);
 }
 
 fn timer(start: &str) -> Value {
@@ -154,6 +168,11 @@ async fn push_areas(
         return (StatusCode::NOT_FOUND, Json(json!({"error": "Not Found"}))).into_response();
     }
     Json(json!({"success": true, "data": body["areas"]})).into_response()
+}
+
+async fn push_goals(State(mock): State<Worktime>, Json(body): Json<Value>) -> Response {
+    mock.0.lock().unwrap().goals.push(body.clone());
+    Json(json!({"success": true, "data": body["goals"]})).into_response()
 }
 
 async fn with_worktime() -> (TestServer, Worktime) {
@@ -375,4 +394,65 @@ async fn checking_the_connection_pushes_the_areas() {
     mock.0.lock().unwrap().areas.clear();
     s.app.check_timing().await.unwrap();
     pushed(&mock, |_| true).await;
+}
+
+#[tokio::test]
+async fn goals_are_pushed_with_their_moves_per_week() {
+    let (s, mock) = with_worktime().await;
+    assert_eq!(pushed_goals(&mock, |_| true).await, json!({"goals": []}));
+
+    let t = api_token(&s, "claude").await;
+    let r = mcp_ok(
+        &s,
+        &t,
+        "create_goal",
+        json!({"name": "Bloggen", "emoji": "✍️", "lead": "Artikel", "lead_per_week": 2,
+               "timing_projects": ["Privat ▸ Blog"]}),
+    )
+    .await;
+    let goal = r["goal"]["id"].as_str().unwrap().to_owned();
+    let body = pushed_goals(&mock, |b| b["goals"].as_array().unwrap().len() == 1).await;
+    assert_eq!(
+        body["goals"][0],
+        json!({"zunderGoalId": goal, "name": "Bloggen", "emoji": "✍️", "lead": "Artikel",
+               "leadPerWeek": 2, "state": "active", "startsOn": null, "endsOn": null,
+               "rank": null, "projects": ["Privat ▸ Blog"], "doneByWeek": {}})
+    );
+
+    // A finished task of the goal is a move in the current week.
+    let task = mcp_ok(
+        &s,
+        &t,
+        "create_task",
+        json!({"title": "Entwurf", "goal_id": goal}),
+    )
+    .await;
+    let task = task["task"]["id"].as_str().unwrap().to_owned();
+    mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "done"}),
+    )
+    .await;
+    let body = pushed_goals(&mock, |b| {
+        b["goals"][0]["doneByWeek"]
+            .as_object()
+            .is_some_and(|w| !w.is_empty())
+    })
+    .await;
+    let weeks = body["goals"][0]["doneByWeek"].as_object().unwrap();
+    assert_eq!(weeks.len(), 1, "{body}");
+    assert_eq!(weeks.values().next(), Some(&json!(1)));
+    assert!(weeks.keys().next().unwrap().contains("-W"), "{body}");
+
+    // Closed goals stay in the list.
+    mcp_ok(
+        &s,
+        &t,
+        "update_goal",
+        json!({"goal_id": goal, "state": "closed"}),
+    )
+    .await;
+    pushed_goals(&mock, |b| b["goals"][0]["state"] == "closed").await;
 }

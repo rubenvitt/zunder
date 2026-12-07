@@ -14,7 +14,7 @@ use zunder_core::ids::Id;
 use zunder_core::model::{
     format_date, format_rfc3339, parse_plain_date, parse_rfc3339, Due, Recurrence,
 };
-use zunder_core::planning::{done_log, goal_input, today_list};
+use zunder_core::planning::{done_log, goal_done_by_week, goal_input, today_list};
 use zunder_core::recurrence::{next_occurrence, LocalZone};
 use zunder_core::{validate_push, Hlc, IsoWeek, Op, State};
 
@@ -468,7 +468,18 @@ fn shared_vectors() {
                     |c| (c.description.as_str(), c.state.as_slice(), &c.expected),
                     |c, state| {
                         let now = instant_input(&c.now);
-                        serde_json::to_value(goal_input(state, c.week, &Berlin, now)).unwrap()
+                        let input = goal_input(state, c.week, &Berlin, now);
+                        // goal_done_by_week counts by the same rule for every week
+                        let by_week = goal_done_by_week(state, &Berlin);
+                        for row in &input.goals {
+                            let done = by_week
+                                .get(&row.goal_id)
+                                .and_then(|weeks| weeks.get(&c.week))
+                                .copied()
+                                .unwrap_or(0);
+                            assert_eq!(done, row.done, "goal_done_by_week: {}", c.description);
+                        }
+                        serde_json::to_value(input).unwrap()
                     },
                 );
             }
