@@ -259,6 +259,9 @@ struct Inner {
     /// Woken when the areas or the worktime connection change; see
     /// [`push_areas_to_worktime`].
     areas_changed: Arc<Notify>,
+    /// Woken when goals, tasks or the worktime connection change; see
+    /// [`push_goals_to_worktime`].
+    goals_changed: Arc<Notify>,
 }
 
 /// The GitHub token as configured right now.
@@ -324,6 +327,31 @@ impl TimingState {
             overrides,
             bridge,
             worktime,
+        }
+    }
+}
+
+/// Pushes the goals with their moves per week to r-worktime whenever
+/// `changed` is woken, one push at a time like [`push_areas_to_worktime`].
+/// Task changes wake it too, since they change the moves.
+async fn push_goals_to_worktime(
+    inner: Weak<Inner>,
+    changed: Arc<Notify>,
+    shutdown: CancellationToken,
+) {
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => return,
+            () = changed.notified() => {}
+        }
+        let Some(inner) = inner.upgrade() else { return };
+        let client = read_lock(&inner.timing).worktime.clone();
+        let Some(client) = client else { continue };
+        let goals = worktime::goals_of(&inner.read_materialized().state, &ServerZone);
+        drop(inner);
+        match client.push_goals(&goals).await {
+            Ok(()) => tracing::debug!(goals = goals.len(), "goals pushed to r-worktime"),
+            Err(e) => tracing::warn!(error = %e, "pushing goals to r-worktime failed"),
         }
     }
 }
@@ -416,6 +444,12 @@ impl App {
             inner.areas_changed.clone(),
             inner.shutdown.clone(),
         ));
+        inner.goals_changed.notify_one();
+        tokio::spawn(push_goals_to_worktime(
+            Arc::downgrade(inner),
+            inner.goals_changed.clone(),
+            inner.shutdown.clone(),
+        ));
         Ok(app)
     }
 
@@ -484,6 +518,7 @@ impl App {
                 hours: HoursCache::default(),
                 github: RwLock::new(github),
                 areas_changed: Arc::default(),
+                goals_changed: Arc::default(),
                 http,
                 config,
             }),
@@ -671,6 +706,7 @@ impl App {
             // Another token or flame project: reports asked before no longer apply.
             inner.hours.clear();
             inner.areas_changed.notify_one();
+            inner.goals_changed.notify_one();
             drop(writer);
             tracing::info!("Timing settings changed");
             Ok(app.timing_settings())
@@ -684,6 +720,7 @@ impl App {
             .timing()
             .ok_or_else(|| AppError::Conflict("Timing ist nicht eingerichtet.".into()))?;
         self.inner.areas_changed.notify_one();
+        self.inner.goals_changed.notify_one();
         Ok(match bridge.api.check().await {
             Ok(()) => TimingCheck {
                 ok: true,
@@ -1876,6 +1913,13 @@ impl Inner {
                 .any(|op| op.entity == EntityKind::Area)
             {
                 self.areas_changed.notify_one();
+            }
+            if outcome
+                .new_ops
+                .iter()
+                .any(|op| matches!(op.entity, EntityKind::Goal | EntityKind::Task))
+            {
+                self.goals_changed.notify_one();
             }
             // The push is stored; a failure here only delays the references
             // until the next push or restart.

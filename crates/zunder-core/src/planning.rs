@@ -403,6 +403,29 @@ pub fn goal_input(
     }
 }
 
+/// Done tasks ("Züge") per live goal and ISO week of completion in `zone`,
+/// counted by the rule of [`goal_input`] but for every week and every live
+/// goal, closed ones included. Goals without a done task are missing.
+pub fn goal_done_by_week(
+    state: &State,
+    zone: &impl LocalZone,
+) -> HashMap<Id, BTreeMap<IsoWeek, u32>> {
+    let own: HashMap<Id, Option<Id>> = state.tasks().map(|t| (t.id, t.goal_id)).collect();
+    let mut result: HashMap<Id, BTreeMap<IsoWeek, u32>> = HashMap::new();
+    for task in state.live_tasks() {
+        if task.status != TaskStatus::Done {
+            continue;
+        }
+        let Some(goal) = effective_goal_in(state, &own, &task) else {
+            continue;
+        };
+        if let Some(week) = week_of_completion(state, &task, zone) {
+            *result.entry(goal).or_default().entry(week).or_default() += 1;
+        }
+    }
+    result
+}
+
 // ----- Logbuch --------------------------------------------------------------
 
 /// A task in the Logbuch with its flame minutes on that day.

@@ -24,6 +24,12 @@
 //!   areas ([`areas_of`]); r-worktime archives areas missing from it. The
 //!   app pushes after every change to areas, at startup and when the
 //!   settings are saved or checked ([`crate::app`]).
+//! - **goals**: `PUT /api/tracking/goals` with the complete list of live
+//!   goals ([`goals_of`]): name, lead, dates, their r-worktime paths (Timing
+//!   self links are left out) and the done tasks ("Züge") per ISO week over
+//!   the goal's whole life. r-worktime replaces its copy with it. The app
+//!   pushes after every change to goals or tasks, at startup and when the
+//!   settings are saved or checked.
 
 use futures_util::future::BoxFuture;
 use reqwest::Method;
@@ -31,10 +37,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use url::Url;
 
+use std::collections::BTreeMap;
+
 use time::OffsetDateTime;
 use zunder_core::ids::Id;
+use zunder_core::model::{format_date, worktime_project_path};
+use zunder_core::planning::goal_done_by_week;
+use zunder_core::recurrence::LocalZone;
 use zunder_core::state::State;
-use zunder_core::AreaState;
+use zunder_core::{AreaState, GoalState};
 
 use crate::timing::{ProjectTime, StartTimer, TimingApi, TimingEntry, TimingError, TimingProject};
 
@@ -82,6 +93,61 @@ pub fn areas_of(state: &State) -> Vec<AreaPush> {
             name: a.name,
             sort,
             archived: a.state != AreaState::Active,
+        })
+        .collect()
+}
+
+/// One goal as `PUT /api/tracking/goals` expects it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalPush {
+    pub zunder_goal_id: Id,
+    pub name: String,
+    pub emoji: Option<String>,
+    /// What one move ("Zug") is, e.g. "Trainingseinheit".
+    pub lead: Option<String>,
+    pub lead_per_week: Option<u32>,
+    pub state: GoalState,
+    /// `JJJJ-MM-TT`
+    pub starts_on: Option<String>,
+    /// `JJJJ-MM-TT`
+    pub ends_on: Option<String>,
+    pub rank: Option<String>,
+    /// r-worktime paths of the goal; Timing self links are left out.
+    pub projects: Vec<String>,
+    /// Done tasks per ISO week (`JJJJ-Www`), weeks without any are missing.
+    pub done_by_week: BTreeMap<String, u32>,
+}
+
+/// All live goals for r-worktime, closed ones included, sorted by name.
+pub fn goals_of(state: &State, zone: &impl LocalZone) -> Vec<GoalPush> {
+    let mut done = goal_done_by_week(state, zone);
+    let mut goals: Vec<_> = state.live_goals().collect();
+    goals.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    goals
+        .into_iter()
+        .map(|g| GoalPush {
+            zunder_goal_id: g.id,
+            projects: g
+                .timing_projects
+                .iter()
+                .filter(|p| worktime_project_path(p).as_deref() == Some(p.as_str()))
+                .cloned()
+                .collect(),
+            done_by_week: done
+                .remove(&g.id)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(week, n)| (week.to_string(), n))
+                .collect(),
+            name: g.name,
+            emoji: g.emoji,
+            lead: g.lead,
+            lead_per_week: g.lead_per_week,
+            state: g.state,
+            starts_on: g.starts_on.map(format_date),
+            ends_on: g.ends_on.map(format_date),
+            rank: g.rank,
         })
         .collect()
 }
@@ -135,6 +201,17 @@ impl WorktimeClient {
         json.get("data")
             .cloned()
             .ok_or_else(|| TimingError::InvalidResponse("Antwort ohne data".into()))
+    }
+
+    /// Replaces the goals mirrored in r-worktime with `goals` (the whole list).
+    pub async fn push_goals(&self, goals: &[GoalPush]) -> Result<(), TimingError> {
+        self.send(
+            Method::PUT,
+            "/api/tracking/goals",
+            Some(json!({ "goals": goals })),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Replaces the areas mirrored in r-worktime with `areas` (the whole list).
