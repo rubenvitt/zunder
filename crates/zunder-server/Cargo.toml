@@ -20,7 +20,7 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 tokio-util = "0.7"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.7", features = ["fs", "compression-gzip", "compression-br", "trace", "set-header", "timeout"] }
+tower-http = { version = "0.7", features = ["fs", "compression-gzip", "compression-br", "set-header", "timeout"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 rusqlite = { version = "0.41", features = ["bundled"] }
@@ -35,6 +35,10 @@ brotli = { version = "9", default-features = false, features = ["std"] }
 flate2 = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 aws-lc-rs = "1"
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client"] }
+tracing-opentelemetry = { version = "0.34", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

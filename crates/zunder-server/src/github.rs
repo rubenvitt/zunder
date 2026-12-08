@@ -26,6 +26,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use url::Url;
 
+use crate::telemetry::SendTraced;
+
 /// GraphQL endpoint of GitHub.
 pub const DEFAULT_GRAPHQL_URL: &str = "https://api.github.com/graphql";
 /// Maximum number of links per `POST /api/pr-status`.
@@ -255,7 +257,7 @@ impl GithubClient {
             .bearer_auth(&self.token)
             .header(reqwest::header::ACCEPT, "application/vnd.github+json")
             .json(&payload)
-            .send()
+            .send_traced()
             .await
             .map_err(|e| GithubError::Transport(e.without_url().to_string()))?;
         let status = response.status();

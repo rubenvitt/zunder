@@ -19,6 +19,7 @@
 //! - [`suggest`]: proposals for inbox tasks from a decision model (Jev)
 //! - [`timing`]: client for the Timing web API
 //! - [`backup`]: nightly `VACUUM INTO` backups
+//! - [`telemetry`]: log output and OpenTelemetry tracing (OTLP export)
 //! - [`healthcheck`]: client for the `healthcheck` subcommand
 
 pub mod answer;
@@ -43,6 +44,7 @@ pub mod mcp;
 pub mod oauth;
 pub mod settings;
 pub mod suggest;
+pub mod telemetry;
 pub mod timing;
 pub mod views;
 pub mod worktime;
@@ -53,6 +55,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use axum::Router;
+use tracing::Instrument;
 
 pub use app::{App, Source};
 pub use config::Config;
@@ -121,7 +124,10 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     log_startup_warnings(&config);
     let bind = config.bind;
     let (app, router) = build(config).await?;
-    match flame_backfill::backfill_flame_log(&app).await {
+    let backfill = flame_backfill::backfill_flame_log(&app)
+        .instrument(telemetry::background_span("flame_log.backfill"))
+        .await;
+    match backfill {
         Ok(0) => {}
         Ok(n) => tracing::info!(tasks = n, "flame_log backfilled from the op log"),
         Err(e) => tracing::warn!(error = %e, "flame_log backfill failed"),

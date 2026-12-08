@@ -38,6 +38,8 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use url::Url;
 
+use crate::telemetry::SendTraced;
+
 /// Base URL of the Timing web API.
 pub const DEFAULT_BASE_URL: &str = "https://web.timingapp.com/api/v1";
 
@@ -212,7 +214,7 @@ impl TimingClient {
             request = request.header(reqwest::header::CONTENT_LENGTH, 0);
         }
         let response = request
-            .send()
+            .send_traced()
             .await
             .map_err(|e| TimingError::Transport(e.to_string()))?;
         let status = response.status();

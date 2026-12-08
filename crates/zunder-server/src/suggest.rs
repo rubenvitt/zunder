@@ -33,6 +33,7 @@ use zunder_core::model::{AreaState, ForWhom, Location, ProjectStatus, Task, Weig
 use zunder_core::State;
 
 use crate::error::{AppError, AppResult};
+use crate::telemetry::SendTraced;
 
 /// Key prefix of the Jev settings.
 pub const JEV_PREFIX: &str = "jev.";
@@ -637,7 +638,7 @@ pub async fn ask(
         .bearer_auth(token)
         .header(reqwest::header::ACCEPT, "application/json")
         .json(body)
-        .send()
+        .send_traced()
         .await
         .map_err(|e| AppError::Unavailable(format!("Jev ist nicht erreichbar: {e}")))?;
     let status = response.status();
