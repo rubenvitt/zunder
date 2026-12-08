@@ -49,6 +49,7 @@ use zunder_core::recurrence::LocalZone;
 use zunder_core::state::State;
 use zunder_core::{AreaState, GoalState};
 
+use crate::telemetry::SendTraced;
 use crate::timing::{ProjectTime, StartTimer, TimingApi, TimingEntry, TimingError, TimingProject};
 
 const SEPARATOR: char = '▸';
@@ -207,7 +208,7 @@ impl WorktimeClient {
             request = request.json(&body);
         }
         let response = request
-            .send()
+            .send_traced()
             .await
             .map_err(|e| TimingError::Transport(e.to_string()))?;
         let status = response.status();

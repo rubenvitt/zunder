@@ -87,6 +87,7 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         if let AppError::Internal(e) = &self {
             tracing::error!(error = ?e, "internal error");
+            crate::telemetry::record_exception(e);
         }
         let body = json!({"error": {"code": self.code(), "message": self.to_string()}});
         let mut response = (self.status(), Json(body)).into_response();

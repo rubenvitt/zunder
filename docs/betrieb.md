@@ -122,10 +122,28 @@ Dann `https://zunder.rubeen.dev` im Browser öffnen, über Pocket-ID anmelden un
 | `ZUNDER_BOOTSTRAP_TOKEN` | fester API-Token `zt_…` | nicht gesetzt; nur für Tests oder eine Inbetriebnahme ohne Web-Login |
 | `ZUNDER_DEV_AUTH` | `true` = Login ohne OIDC | **nie in Produktion**, nur lokal |
 | `ZUNDER_DEV_AUTH_ALLOW_REMOTE` | `true` = Dev-Auth auch mit nicht lokaler `ZUNDER_BIND` (nur für einen lokalen Container mit `-p 127.0.0.1:…`) | **nie in Produktion** |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-gateway:4318` | Stack auf r-server; gesetzt = Traces per OTLP/HTTP (protobuf) an `<Endpunkt>/v1/traces` senden, leer = nichts senden ([Tracing und Logs](#tracing-und-logs)) |
+| `OTEL_SERVICE_NAME` | `zunder` | optional, Default `zunder` |
+| `ZUNDER_LOG_FORMAT` | `json` oder `text` | optional; Default `json`, wenn Traces gesendet werden, sonst `text` |
+| `RUST_LOG` | Log-Filter | optional, Default `info` |
 
 Den Timing-Token nutzt der Server auch für die **Timing-Zeit pro Ziel** (Ziele-Ansicht und MCP `goal_input`): Er fragt dafür Timings Bericht (`GET /report`, nur Zeiteinträge, keine Titel oder Notizen) für die Projekte, die Claude einem Ziel zuordnet. Ohne Token zeigt die Ansicht einfach keine Timing-Zeit.
 
 Leere Werte gelten als nicht gesetzt. Timing und der GitHub-Token lassen sich statt über `.env` auch in der Web-UI unter **Einstellungen** einrichten: Die Werte liegen dann in der Datenbank (Tabelle `settings`, Tokens im Klartext, also auch in den Backups), gelten sofort ohne Neustart und überschreiben die Variablen; „Zurücksetzen“ dort lässt wieder die Variablen gelten. Der Abschnitt GitHub verlinkt die GitHub-Seite für einen neuen Fine-grained Token, auf der Name, Ablauf (366 Tage) und die Leserechte *Pull requests* und *Commit statuses* schon ausgewählt sind; Besitzer und Repos wählt man dort selbst. Fine-grained Tokens können die Checks-API nicht lesen; bleibt der CI-Status leer, hilft ein klassischer Token mit `repo` (ebenfalls verlinkt). Wer das Session-Secret ändert, meldet alle Browser-Sessions ab; API-Tokens bleiben gültig.
+
+## Tracing und Logs
+
+Mit `OTEL_EXPORTER_OTLP_ENDPOINT` schickt der Server Traces per OTLP/HTTP (protobuf) an `<Endpunkt>/v1/traces` (auf r-server der `otel-gateway` im Netz `telemetry`, weiter nach Tempo). Ohne die Variable startet kein Exporter und es verlässt nichts den Prozess. Weitere Standardvariablen des OTLP-Exporters (`OTEL_EXPORTER_OTLP_HEADERS`, `…_TIMEOUT`) gelten. Gesampelt wird alles (`ParentBased(AlwaysOn)`), gesendet wird gebündelt; beim Herunterfahren wartet der Server höchstens 2 s auf den Rest.
+
+Was ein Trace enthält:
+
+- **Eingehende Anfrage:** ein Span je Anfrage, benannt nach Methode und Routen-Vorlage (`GET /api/tasks/{id}`), mit Statuscode. Ein `traceparent` (W3C) von Traefik wird fortgesetzt. Kein roher Pfad, keine Query, keine Bodies, keine Header. Der Span endet, sobald die Antwort-Kopfzeilen stehen; SSE-Streams (`/api/sync/events`, `/mcp`) halten ihn nicht offen. 5xx markieren den Span als Fehler.
+- **Datenbank:** ein Span `sqlite` je Datenbankauftrag mit der Stelle im Code (`code.file.path`, `code.line.number`), kein SQL und keine Werte.
+- **Ausgehende Anfragen** (OIDC, Timing, r-worktime, GitHub, Jev): ein Span je Anfrage mit Methode, Host und Statuscode; `traceparent` geht mit.
+- **Hintergrundläufe:** eigene Root-Spans für das nächtliche Backup (`backup.nightly`), die Übertragungen an r-worktime (`worktime.push_*`) und das Nachtragen des Flammen-Logs beim Start (`flame_log.backfill`).
+- **Fehler:** interne Fehler als Span-Event `exception` (`exception.message`) und Span-Status `error`.
+
+Logs gehen nach stdout, als JSON-Zeilen (`ZUNDER_LOG_FORMAT=json`, Default bei aktivem Export) oder als Text. Eine JSON-Zeile innerhalb eines Spans trägt `"trace_id"` und `"span_id"`, darüber verlinkt Grafana von Loki nach Tempo. JSON ist an den Export gekoppelt, damit lokale Läufe, Tests und fremde Installationen das lesbare Textformat behalten.
 
 ## API-Tokens
 

@@ -1,6 +1,7 @@
 //! Nightly backup at `ZUNDER_BACKUP_HOUR` (local time).
 
 use chrono::{DateTime, Days, LocalResult, TimeZone};
+use tracing::Instrument;
 
 use crate::app::App;
 
@@ -43,8 +44,12 @@ pub async fn run_nightly(app: App) {
             _ = shutdown.cancelled() => return,
             _ = tokio::time::sleep(wait) => {}
         }
-        if let Err(e) = app.backup_now().await {
-            tracing::error!(error = %e, "nightly backup failed");
+        let span = crate::telemetry::background_span("backup.nightly");
+        if let Err(e) = app.backup_now().instrument(span.clone()).await {
+            span.in_scope(|| {
+                tracing::error!(error = %e, "nightly backup failed");
+                crate::telemetry::record_exception(&e);
+            });
         }
     }
 }

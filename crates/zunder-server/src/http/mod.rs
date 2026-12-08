@@ -31,7 +31,6 @@ use serde_json::json;
 use tower_http::compression::CompressionLayer;
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::timeout::RequestBodyTimeoutLayer;
-use tower_http::trace::TraceLayer;
 
 use crate::app::App;
 use crate::auth::middleware::require_auth;
@@ -79,7 +78,8 @@ pub fn router(app: App, oidc: Option<Arc<OidcClient>>) -> Router {
             X_FRAME_OPTIONS,
             HeaderValue::from_static("DENY"),
         ))
-        .layer(TraceLayer::new_for_http())
+        // After routing (Router::layer), so the span knows the route template.
+        .layer(middleware::from_fn(crate::telemetry::trace_request))
 }
 
 async fn healthz(State(app): State<App>) -> Response {

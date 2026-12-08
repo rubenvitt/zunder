@@ -27,6 +27,7 @@ use url::Url;
 use crate::app::Identity;
 use crate::auth::{pkce_challenge, random_secret};
 use crate::config::OidcConfig;
+use crate::telemetry::SendTraced;
 
 /// How long a started login may take.
 pub const LOGIN_TTL: Duration = Duration::from_secs(10 * 60);
@@ -207,7 +208,7 @@ impl OidcClient {
         let response = self
             .http
             .get(url)
-            .send()
+            .send_traced()
             .await
             .map_err(|e| OidcError::Provider(e.to_string()))?;
         if !response.status().is_success() {
@@ -315,7 +316,7 @@ impl OidcClient {
             .post(provider.metadata.token_endpoint.clone())
             .header(reqwest::header::ACCEPT, "application/json")
             .form(&form)
-            .send()
+            .send_traced()
             .await
             .map_err(|e| OidcError::Provider(e.to_string()))?;
         if !response.status().is_success() {

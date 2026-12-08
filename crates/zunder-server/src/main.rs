@@ -3,7 +3,6 @@
 
 use std::process::ExitCode;
 
-use tracing_subscriber::EnvFilter;
 use zunder_server::Config;
 
 const USAGE: &str = "\
@@ -39,26 +38,24 @@ async fn main() -> ExitCode {
 }
 
 async fn serve() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("info,tower_http=info")),
-        )
-        .init();
+    let telemetry = zunder_server::telemetry::init();
     let config = match Config::from_env() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{e}");
+            telemetry.shutdown().await;
             return ExitCode::FAILURE;
         }
     };
-    match zunder_server::run(config).await {
+    let code = match zunder_server::run(config).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!(error = ?e, "server stopped with an error");
             ExitCode::FAILURE
         }
-    }
+    };
+    telemetry.shutdown().await;
+    code
 }
 
 async fn healthcheck() -> ExitCode {

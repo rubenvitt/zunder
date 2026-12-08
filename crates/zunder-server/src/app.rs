@@ -15,6 +15,7 @@
 //!   always see a state together with the cursor it corresponds to.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, Weak};
 
@@ -23,6 +24,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use tokio::sync::{broadcast, Notify};
 use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
 use uuid::Uuid;
 use zunder_core::blocking::BlockingBefore;
 use zunder_core::hlc::system_time_ms;
@@ -54,6 +56,7 @@ use crate::settings::{
     TIMING_PREFIX, TIMING_PROJECT_KEY, TIMING_TOKEN_KEY,
 };
 use crate::suggest::{self, JevSettings, JevStored, JevUpdate, Suggestion, JEV_PREFIX};
+use crate::telemetry;
 use crate::timing::{TimingApi, TimingClient, TimingProject};
 use crate::worktime::{self, WorktimeClient};
 
@@ -356,14 +359,18 @@ async fn push_goals_to_worktime(
             )
         };
         drop(inner);
-        match client.push_goals(&goals).await {
-            Ok(()) => tracing::debug!(goals = goals.len(), "goals pushed to r-worktime"),
-            Err(e) => tracing::warn!(error = %e, "pushing goals to r-worktime failed"),
+        async {
+            match client.push_goals(&goals).await {
+                Ok(()) => tracing::debug!(goals = goals.len(), "goals pushed to r-worktime"),
+                Err(e) => tracing::warn!(error = %e, "pushing goals to r-worktime failed"),
+            }
+            match client.push_phoenix(&phoenix).await {
+                Ok(()) => tracing::debug!(weeks = phoenix.len(), "phoenix pushed to r-worktime"),
+                Err(e) => tracing::warn!(error = %e, "pushing phoenix to r-worktime failed"),
+            }
         }
-        match client.push_phoenix(&phoenix).await {
-            Ok(()) => tracing::debug!(weeks = phoenix.len(), "phoenix pushed to r-worktime"),
-            Err(e) => tracing::warn!(error = %e, "pushing phoenix to r-worktime failed"),
-        }
+        .instrument(telemetry::background_span("worktime.push_goals"))
+        .await;
     }
 }
 
@@ -386,9 +393,14 @@ async fn push_areas_to_worktime(
         let Some(client) = client else { continue };
         let areas = worktime::areas_of(&inner.read_materialized().state);
         drop(inner);
-        match client.push_areas(&areas).await {
-            Ok(()) => tracing::debug!(areas = areas.len(), "areas pushed to r-worktime"),
-            Err(e) => tracing::warn!(error = %e, "pushing areas to r-worktime failed"),
+        let span = telemetry::background_span("worktime.push_areas");
+        match client.push_areas(&areas).instrument(span.clone()).await {
+            Ok(()) => {
+                tracing::debug!(parent: &span, areas = areas.len(), "areas pushed to r-worktime")
+            }
+            Err(e) => {
+                tracing::warn!(parent: &span, error = %e, "pushing areas to r-worktime failed")
+            }
         }
     }
 }
@@ -788,36 +800,57 @@ impl App {
         self.inner.shutdown.clone()
     }
 
-    async fn blocking<T, F>(&self, f: F) -> AppResult<T>
+    /// Runs `f` on the blocking pool inside a database span (a child of the
+    /// current span, named after the call site).
+    #[track_caller]
+    fn blocking<T, F>(&self, f: F) -> impl Future<Output = AppResult<T>> + Send + 'static
     where
         T: Send + 'static,
         F: FnOnce(&Inner) -> AppResult<T> + Send + 'static,
     {
         let inner = self.inner.clone();
-        tokio::task::spawn_blocking(move || f(&inner))
+        let span = telemetry::db_span(std::panic::Location::caller());
+        async move {
+            tokio::task::spawn_blocking(move || {
+                span.in_scope(|| {
+                    let result = f(&inner);
+                    if let Err(AppError::Internal(e)) = &result {
+                        telemetry::record_exception(e);
+                    }
+                    result
+                })
+            })
             .await
             .map_err(|e| AppError::Internal(e.into()))?
+        }
     }
 
     /// Runs `f` with the writer connection (serialized with every other
     /// write) on the blocking pool. For subsystems with their own tables,
     /// such as the OAuth authorization server.
-    pub(crate) async fn with_writer<T, F>(&self, f: F) -> AppResult<T>
+    #[track_caller]
+    pub(crate) fn with_writer<T, F>(
+        &self,
+        f: F,
+    ) -> impl Future<Output = AppResult<T>> + Send + 'static
     where
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> AppResult<T> + Send + 'static,
     {
         self.blocking(move |inner| f(&mut lock(&inner.writer).conn))
-            .await
     }
 
     /// Runs `f` with the reader connection on the blocking pool.
-    pub(crate) async fn with_reader<T, F>(&self, f: F) -> AppResult<T>
+    #[track_caller]
+    pub(crate) fn with_reader<T, F>(
+        &self,
+        f: F,
+    ) -> impl Future<Output = AppResult<T>> + Send + 'static
     where
         T: Send + 'static,
         F: FnOnce(&Connection) -> AppResult<T> + Send + 'static,
     {
-        self.blocking(move |inner| f(&lock(&inner.reader))).await
+        self.blocking(move |inner| f(&lock(&inner.reader)))
     }
 
     // ----- sync ---------------------------------------------------------------
@@ -886,7 +919,8 @@ impl App {
     /// changes the state or the database while it runs. For flows that
     /// check rows of their own tables and the state before committing, such
     /// as intake submissions.
-    pub(crate) async fn locked<T, F>(&self, f: F) -> AppResult<T>
+    #[track_caller]
+    pub(crate) fn locked<T, F>(&self, f: F) -> impl Future<Output = AppResult<T>> + Send + 'static
     where
         T: Send + 'static,
         F: FnOnce(&mut Locked<'_>) -> AppResult<T> + Send + 'static,
@@ -896,7 +930,6 @@ impl App {
             let Writer { conn, clock } = &mut *writer;
             f(&mut Locked { inner, conn, clock })
         })
-        .await
     }
 
     /// Read access to the current state (do not hold it across `.await`).
