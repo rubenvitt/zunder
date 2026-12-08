@@ -22,6 +22,7 @@ import {
   saveConnection,
   setAutostart,
   startLogin,
+  startLinks,
   startShareImport,
   syncNow,
   testNotification,
@@ -46,6 +47,8 @@ export function DesktopApp(props: { shell: Component; onReady: () => void }) {
     setPhase("ready");
     // Links and texts shared from other apps while Zunder was closed.
     if (ready()) void startShareImport();
+    // The link that started the app (universal link), if any.
+    if (ready()) void startLinks();
   }
 
   onMount(async () => {

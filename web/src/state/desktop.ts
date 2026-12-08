@@ -6,6 +6,7 @@
 import { createSignal } from "solid-js";
 import type { AppConfig, AppInfo, ConfigUpdate, SyncEvent, TauriApp, TauriBackend, UpdateStatus } from "../platform/tauri";
 import { createTask } from "./actions";
+import { navigate, parseRoute } from "./router";
 import { shareImporter, sharedMessage } from "./share";
 import { configureServices, data, getEngine, ready, reloadData, reportRejected, setAppPending } from "./store";
 import { toast } from "./ui";
@@ -23,6 +24,8 @@ export { login as loginState };
 let app: TauriApp | null = null;
 /** Turns shared items into inbox tasks; set once the data is loaded (startShareImport). */
 let importShares: (() => Promise<void>) | null = null;
+/** Shows the view of a link that opened the app; set once the data is loaded (startLinks). */
+let openLink: (() => Promise<void>) | null = null;
 let errorCode: (err: unknown) => string = () => "app";
 
 export { config as appConfig, syncing as appSyncing, info as appInfo };
@@ -55,9 +58,13 @@ export async function initDesktop(backend?: TauriBackend): Promise<AppConfig> {
   errorCode = mod.appErrorCode;
   app?.close();
   importShares = null;
+  openLink = null;
   app = await mod.TauriApp.connect(backend);
   app.on("share", () => {
     if (importShares && ready()) void importShares();
+  });
+  app.on("link", () => {
+    if (openLink) void openLink();
   });
   app.on("sync", (event) => {
     setLastEvent(event);
@@ -123,6 +130,24 @@ export function startShareImport(): Promise<void> {
     created: (titles) => toast(sharedMessage(titles)),
   });
   return importShares();
+}
+
+/**
+ * Shows the view of links to the web UI that open the app (universal links on iOS,
+ * "https://<server>/#/aufgabe/ZUN-42"): the one that started it, and each later one.
+ * Call once the local data is loaded (after startSync()).
+ */
+export function startLinks(): Promise<void> {
+  const current = connected();
+  openLink ??= async () => {
+    try {
+      const hash = await current.linkTake();
+      if (hash) navigate(parseRoute(hash));
+    } catch (err) {
+      console.error("Link der App nicht lesbar", err);
+    }
+  };
+  return openLink();
 }
 
 export type DesktopSyncState = "ok" | "offline" | "unauthorized" | "unconfigured" | "error";
@@ -283,6 +308,7 @@ export function resetDesktopForTests(): void {
   app?.close();
   app = null;
   importShares = null;
+  openLink = null;
   setConfig(null);
   setLastEvent(null);
   setSyncing(false);

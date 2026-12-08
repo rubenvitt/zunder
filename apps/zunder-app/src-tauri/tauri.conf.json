@@ -62,6 +62,13 @@
             "dev.rubeen.zunder"
           ],
           "appLink": false
+        },
+        {
+          "scheme": [
+            "https"
+          ],
+          "host": "zunder.rubeen.dev",
+          "appLink": true
         }
       ],
       "desktop": {

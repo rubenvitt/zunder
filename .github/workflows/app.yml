@@ -220,6 +220,8 @@ jobs:
           test -f "$app/PlugIns/ZunderShare.appex/ZunderShare"
           plutil -p "$app/PlugIns/ZunderShare.appex/Info.plist" | grep -q com.apple.share-services
           codesign -d --entitlements - "$app/PlugIns/ZunderShare.appex" 2>&1 | grep -q group.dev.rubeen.zunder
+          # Universal links (associated domains of the app)
+          grep -rq applinks:zunder.rubeen.dev src-tauri/gen/apple --include='*.entitlements'
 
   # iOS app to TestFlight, releases only (the build needs signing). Xcode
   # signs automatically through the App Store Connect API key (Admin role:

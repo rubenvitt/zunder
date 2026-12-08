@@ -49,6 +49,10 @@ pub fn router(app: App, oidc: Option<Arc<OidcClient>>) -> Router {
 
     Router::new()
         .route("/healthz", get(healthz))
+        .route(
+            "/.well-known/apple-app-site-association",
+            get(apple_app_site_association),
+        )
         .nest("/api", api)
         .merge(calendar::routes())
         .merge(intake::routes(app.clone()))
@@ -95,6 +99,31 @@ async fn healthz(State(app): State<App>) -> Response {
                 .into_response()
         }
     }
+}
+
+/// App ID (team ID + bundle ID) of the Zunder app for iOS
+/// (`apps/zunder-app`, `bundle.iOS.developmentTeam` and `identifier` in
+/// `tauri.conf.json`).
+pub const IOS_APP_ID: &str = "H95J852PKP.dev.rubeen.zunder";
+
+/// Universal links: links to the web UI open the iOS app when it is
+/// installed. The web UI routes by fragment, so every link points at the
+/// start page (`/#/aufgabe/ZUN-42`); other paths (`/oauth/*` of the app
+/// login, `/calendar/*`, …) stay in the browser. Apple fetches this file
+/// without credentials and follows no redirects.
+async fn apple_app_site_association() -> Response {
+    Json(json!({
+        "applinks": {
+            "details": [{
+                "appIDs": [IOS_APP_ID],
+                "components": [{
+                    "/": "/",
+                    "comment": "Start page with the view as fragment (#/aufgabe/ZUN-42)"
+                }]
+            }]
+        }
+    }))
+    .into_response()
 }
 
 async fn api_not_found() -> AppError {

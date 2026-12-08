@@ -157,6 +157,7 @@ export const EVENTS = {
   login: "zunder://login",
   update: "zunder://update",
   share: "zunder://share",
+  link: "zunder://link",
 } as const;
 
 // ---- Backend: invoke + listen (real Tauri API or a test double) ----------
@@ -238,6 +239,7 @@ export class TauriApp {
     login: new Set<Handler<LoginEvent>>(),
     update: new Set<Handler<UpdateStatus>>(),
     share: new Set<Handler<ShareEvent>>(),
+    link: new Set<Handler<null>>(),
   };
   private unlisten: UnlistenFn[] = [];
 
@@ -252,6 +254,7 @@ export class TauriApp {
       app.backend.listen<LoginEvent>(EVENTS.login, (e) => app.dispatch("login", e.payload)),
       app.backend.listen<UpdateStatus>(EVENTS.update, (e) => app.dispatch("update", e.payload)),
       app.backend.listen<ShareEvent>(EVENTS.share, (e) => app.dispatch("share", e.payload)),
+      app.backend.listen<null>(EVENTS.link, (e) => app.dispatch("link", e.payload)),
     ]);
     return app;
   }
@@ -261,6 +264,7 @@ export class TauriApp {
   on(event: "login", handler: Handler<LoginEvent>): () => void;
   on(event: "update", handler: Handler<UpdateStatus>): () => void;
   on(event: "share", handler: Handler<ShareEvent>): () => void;
+  on(event: "link", handler: Handler<null>): () => void;
   on(event: AppEventName, handler: Handler<never>): () => void {
     const set = this.handlers[event] as Set<Handler<never>>;
     set.add(handler);
@@ -396,6 +400,11 @@ export class TauriApp {
   /** Removes shared items whose tasks exist now. */
   shareDone(ids: string[]): Promise<number> {
     return this.call("share_done", { ids });
+  }
+
+  /** Route of the last link to the web UI that opened the app ("#/aufgabe/ZUN-42"), once; null when none waits. */
+  linkTake(): Promise<string | null> {
+    return this.call("link_take");
   }
 }
 

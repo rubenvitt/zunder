@@ -17,6 +17,8 @@
 //! - [`desktop`]: menu bar icon, keep running when the window is closed,
 //!   start at login (desktop only)
 //! - [`login`]: login in the system browser, back via deep link
+//! - [`link`]: links to the web UI (universal links on iOS) open the app
+//!   at the linked view
 //! - [`share`]: links and texts shared from other apps (share extension on
 //!   iOS and macOS), handed to the web UI as inbox tasks
 
@@ -30,6 +32,7 @@ pub mod background;
 pub mod commands;
 #[cfg(desktop)]
 pub mod desktop;
+pub mod link;
 pub mod login;
 pub mod notify;
 pub mod share;
@@ -55,6 +58,9 @@ pub mod events {
     /// Items shared from other apps wait in the share inbox; payload
     /// `{"count": N}`. Fetch them with `share_take`.
     pub const SHARE: &str = "zunder://share";
+    /// A link to the web UI opened the app (universal link); no payload.
+    /// Fetch its route with `link_take`.
+    pub const LINK: &str = "zunder://link";
 }
 
 /// File name of the local database in the app data directory.
@@ -69,6 +75,8 @@ pub struct AppState {
     pub reminders: notify::Reminders,
     /// Items left by the share extension (`None` without one).
     pub share: Option<zunder_local::ShareInbox>,
+    /// Route of the last link to the web UI, until the web UI takes it.
+    pub link: link::PendingLink,
 }
 
 /// Re-runs the sync whenever the webview regains network access.
@@ -139,19 +147,24 @@ pub fn run() {
                 sync_wake: Notify::new(),
                 reminders: notify::Reminders::default(),
                 share: share::inbox(),
+                link: link::PendingLink::default(),
             });
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {
                     for url in event.urls() {
-                        login::handle_url(&handle, url);
+                        if !link::handle_url(&handle, &url) {
+                            login::handle_url(&handle, url);
+                        }
                     }
                 });
-                // Started by the callback (the OS may have ended the app
-                // while the browser was in front).
+                // Started by the login callback (the OS may have ended the
+                // app while the browser was in front) or by a link.
                 for url in app.deep_link().get_current()?.unwrap_or_default() {
-                    login::handle_url(app.handle(), url);
+                    if !link::handle_url(app.handle(), &url) {
+                        login::handle_url(app.handle(), url);
+                    }
                 }
             }
             notify::start(app.handle().clone());
@@ -187,6 +200,7 @@ pub fn run() {
             commands::test_notification,
             share::share_take,
             share::share_done,
+            link::link_take,
         ])
         .build(tauri::generate_context!())
         .expect("Zunder konnte nicht starten");

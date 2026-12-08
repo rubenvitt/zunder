@@ -219,6 +219,7 @@ Basis: `ZUNDER_PUBLIC_URL`. JSON, UTF-8. Fehler: `{"error":{"code":…,"message"
 | Methode, Pfad | Zweck |
 |---|---|
 | `GET /healthz` | `{"status":"ok","version":…}`, ohne Auth |
+| `GET /.well-known/apple-app-site-association` | Universal Links der iOS-App (`H95J852PKP.dev.rubeen.zunder`) für die Startseite `/` samt Fragment, ohne Auth |
 | `GET /auth/login` | OIDC-Login (Authorization Code + PKCE) starten |
 | `GET /auth/callback` | OIDC-Callback, setzt Session-Cookie `zunder_session` (HttpOnly, Secure, SameSite=Lax) |
 | `POST /auth/logout` | Session beenden |
