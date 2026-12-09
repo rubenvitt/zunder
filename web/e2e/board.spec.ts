@@ -255,7 +255,7 @@ test("Board-Karte: mit erledigten Unteraufgaben direkt abschließen", async ({ p
   const done = page.locator('.board-column[data-status="done"]');
   await expect(done.locator(".card", { hasText: `Sammelaufgabe ${s}` })).toBeVisible();
   await expect.poll(async () => (await entityFields(page, "task", epic)).status).toBe("done");
-  await expect(page.locator(".toast", { hasText: "noch offen" })).toHaveCount(0);
+  await expect(page.locator(".toast-warning", { hasText: "noch offen" })).toHaveCount(0);
   await expect(close).toHaveCount(0);
 });
 

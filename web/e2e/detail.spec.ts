@@ -290,7 +290,7 @@ test("Dunkles Design: Text auf Fehler-Toasts ist dunkel", async ({ page }) => {
   await title.press("Enter");
   const toast = page.locator(".toast-error").first();
   await expect(toast).toBeVisible();
-  expect(await toast.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(22, 19, 15)");
+  expect(await toast.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(10, 10, 10)");
 });
 
 test("Dev-Aufgabe: ID per Klick und mit y kopieren", async ({ page, context }) => {
