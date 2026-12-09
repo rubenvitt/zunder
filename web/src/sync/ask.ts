@@ -21,12 +21,16 @@ export const MAX_ASK_DECISION_CHARS = 300;
 export const MAX_ASK_NOTES = 6;
 export const MAX_ASK_NOTE_CHARS = 300;
 export const MAX_ANSWER_CHARS = 2000;
+export const MAX_QUESTION_ATTACHMENTS = 3;
+export const MAX_ASK_ATTACHMENTS = 8;
 
 export type AskKind = "questions" | "approval";
 
 export interface AskOption {
   label: string;
   description: string | null;
+  /** ID of an attachment (screenshot or mockup) showing this option. */
+  attachment: string | null;
 }
 
 export interface AskQuestion {
@@ -36,6 +40,8 @@ export interface AskQuestion {
   /** Index into `options`. */
   recommended: number | null;
   multi: boolean;
+  /** IDs of attachments shown with the question; kept by the server until the answer. */
+  attachments: string[];
 }
 
 /** The draft of an approval: `markdown` and/or an http(s) `url`. */
@@ -86,6 +92,8 @@ const ASK_FORM =
 const ANSWERS_FORM =
   "„answers“ muss null oder ein Objekt {\"ask_comment_id\", \"answers\"?: […], \"verdict\"?: \"approved\"|\"changes\", \"decisions\"?: […], \"note\"?} sein (unbekannte Schlüssel sind nicht erlaubt).";
 
+const ATTACHMENT_ID = "„ask“: ein Anhang muss eine Anhang-ID sein (aus upload_attachment).";
+
 /** Only the listed keys, each `undefined` or of the right type; false on any other key. */
 function onlyKeys(o: Obj, keys: string[]): boolean {
   return Object.keys(o).every((k) => keys.includes(k));
@@ -113,12 +121,15 @@ function nonBlank(what: string, s: string): string | null {
 }
 
 function checkQuestion(v: JsonValue): Result<AskQuestion> {
-  if (!isObj(v) || !onlyKeys(v, ["header", "question", "options", "recommended", "multi"])) return fail(ASK_FORM);
+  if (!isObj(v) || !onlyKeys(v, ["header", "question", "options", "recommended", "multi", "attachments"])) return fail(ASK_FORM);
   const header = optText(v, "header");
   const rec = v.recommended;
   const multi = v.multi;
+  const attachments = list(v, "attachments");
   if (
     header === undefined ||
+    !attachments ||
+    !attachments.every((a) => typeof a === "string") ||
     typeof v.question !== "string" ||
     !Array.isArray(v.options) ||
     !(rec === undefined || rec === null || (typeof rec === "number" && Number.isInteger(rec) && rec >= 0)) ||
@@ -128,10 +139,11 @@ function checkQuestion(v: JsonValue): Result<AskQuestion> {
   }
   const options: AskOption[] = [];
   for (const o of v.options) {
-    if (!isObj(o) || !onlyKeys(o, ["label", "description"]) || typeof o.label !== "string") return fail(ASK_FORM);
+    if (!isObj(o) || !onlyKeys(o, ["label", "description", "attachment"]) || typeof o.label !== "string") return fail(ASK_FORM);
     const description = optText(o, "description");
-    if (description === undefined) return fail(ASK_FORM);
-    options.push({ label: o.label, description });
+    const attachment = optText(o, "attachment");
+    if (description === undefined || attachment === undefined) return fail(ASK_FORM);
+    options.push({ label: o.label, description, attachment });
   }
   const err =
     nonBlank("„ask“: eine Frage", v.question) ??
@@ -151,8 +163,13 @@ function checkQuestion(v: JsonValue): Result<AskQuestion> {
     if (e) return fail(e);
     seen.add(o.label);
   }
+  const ids = attachments as string[];
+  if (ids.length > MAX_QUESTION_ATTACHMENTS) return fail(`„ask“: höchstens ${MAX_QUESTION_ATTACHMENTS} Anhänge je Frage.`);
+  if ([...ids, ...options.flatMap((o) => (o.attachment === null ? [] : [o.attachment]))].some((id) => !isCanonicalId(id))) {
+    return fail(ATTACHMENT_ID);
+  }
   if (typeof rec === "number" && rec >= options.length) return fail("„ask“: „recommended“ muss ein Index einer Option sein.");
-  return { ok: { header, question: v.question, options, recommended: typeof rec === "number" ? rec : null, multi: multi === true } };
+  return { ok: { header, question: v.question, options, recommended: typeof rec === "number" ? rec : null, multi: multi === true, attachments: ids } };
 }
 
 function checkDocument(v: JsonValue): Result<AskDocument> {
@@ -214,6 +231,13 @@ function checkAsk(v: JsonValue | undefined): Result<Ask> {
   }
   if (questions.length > MAX_ASK_QUESTIONS) return fail(`„ask“: höchstens ${MAX_ASK_QUESTIONS} Fragen.`);
   if (kind === "questions" && questions.length === 0) return fail("„ask“: mindestens eine Frage nötig.");
+  const attachments = attachmentIds({ questions });
+  if (attachments.length > MAX_ASK_ATTACHMENTS) return fail(`„ask“: höchstens ${MAX_ASK_ATTACHMENTS} Anhänge je Rückfrage.`);
+  const seenAttachments = new Set<string>();
+  for (const id of attachments) {
+    if (seenAttachments.has(id)) return fail(`„ask“: der Anhang „${id}“ kommt doppelt vor.`);
+    seenAttachments.add(id);
+  }
   if (kind === "approval" && document === null) return fail("„ask“: eine Freigabe braucht ein „document“.");
   if (decisions.length > MAX_ASK_DECISIONS) return fail(`„ask“: höchstens ${MAX_ASK_DECISIONS} Entscheidungen.`);
   for (const d of decisions) {
@@ -293,6 +317,11 @@ function checkAnswers(v: JsonValue | undefined): Result<Answers> {
     if (e) return fail(e);
   }
   return { ok: { ask_comment_id: v.ask_comment_id, answers, verdict, decisions, note } };
+}
+
+/** The attachment IDs of an ask in order: per question its own, then those of its options. */
+export function attachmentIds(ask: Pick<Ask, "questions">): string[] {
+  return ask.questions.flatMap((q) => [...q.attachments, ...q.options.flatMap((o) => (o.attachment === null ? [] : [o.attachment]))]);
 }
 
 /** German reason why `v` is not a valid `ask`, or null when it is one. */

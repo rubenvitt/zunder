@@ -89,6 +89,7 @@ pub fn routes() -> Router<App> {
             post(upload_file).layer(DefaultBodyLimit::max(files::MAX_FILE_BYTES)),
         )
         .route("/files/{id}", get(get_file))
+        .route("/ask-attachments/{id}", get(get_ask_attachment))
         .route(
             "/tasks/{id}/suggestion",
             get(task_suggestion).post(suggest_task),
@@ -551,6 +552,42 @@ async fn upload_file(
     })?;
     let info = app.store_file(principal.user_id, bytes.to_vec()).await?;
     Ok((StatusCode::CREATED, Json(info)))
+}
+
+/// An attachment of a question (screenshot or mockup). Not cached: it is
+/// deleted once the question is answered. A mockup runs sandboxed in its own
+/// opaque origin without network ([`crate::ask_attachments::MOCKUP_CSP`]),
+/// also when opened directly.
+async fn get_ask_attachment(
+    State(app): State<App>,
+    principal: Principal,
+    Path(id): Path<String>,
+) -> AppResult<Response> {
+    let (mime, data) = app.ask_attachment(principal.user_id, id).await?;
+    let csp = if mime.starts_with("text/html") {
+        crate::ask_attachments::MOCKUP_CSP
+    } else {
+        "default-src 'none'; sandbox"
+    };
+    let mut response = data.into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_str(&mime).map_err(|e| AppError::Internal(e.into()))?,
+    );
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    headers.insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(csp),
+    );
+    headers.insert(
+        axum::http::header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    Ok(response)
 }
 
 /// A stored image. Its ID is the hash of its bytes, so it never changes:

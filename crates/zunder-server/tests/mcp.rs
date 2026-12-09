@@ -345,6 +345,7 @@ async fn tool_schemas_match_snapshot() {
             "start_flame",
             "stop_flame",
             "get_task_history",
+            "upload_attachment",
             "add_comment",
             "list_goals",
             "create_goal",

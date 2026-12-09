@@ -12,12 +12,13 @@ function question(extra: Partial<AskQuestion> = {}): AskQuestion {
     header: "Speicher",
     question: "Welche Datenbank?",
     options: [
-      { label: "SQLite", description: null },
-      { label: "a*b|c", description: null },
-      { label: "Postgres", description: null },
+      { label: "SQLite", description: null, attachment: null },
+      { label: "a*b|c", description: null, attachment: null },
+      { label: "Postgres", description: null, attachment: null },
     ],
     recommended: 1,
     multi: false,
+    attachments: [],
     ...extra,
   };
 }
@@ -182,7 +183,7 @@ describe("answerMarkdown", () => {
   it("keeps headers, questions, labels and decisions on one line", () => {
     const a = ask({
       questions: [
-        question({ header: "Spei\ncher", options: [{ label: "SQ\nLite", description: null }, { label: "Postgres", description: null }] }),
+        question({ header: "Spei\ncher", options: [{ label: "SQ\nLite", description: null, attachment: null }, { label: "Postgres", description: null, attachment: null }] }),
         question({ header: null, question: "Welche\n\nDatenbank?" }),
       ],
       decisions: [{ text: "Name\n\nneu" }],

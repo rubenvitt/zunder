@@ -29,6 +29,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_goals.sql"),
     include_str!("../migrations/0011_files.sql"),
     include_str!("../migrations/0012_answer_tokens.sql"),
+    include_str!("../migrations/0013_ask_attachments.sql"),
 ];
 
 /// The schema version this binary expects.
@@ -750,6 +751,182 @@ pub fn file(conn: &Connection, owner: Uuid, id: &str) -> anyhow::Result<Option<(
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?)
+}
+
+// ----- attachments of questions --------------------------------------------------
+
+/// An attachment of a structured question (see [`crate::ask_attachments`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskAttachmentRow {
+    pub id: String,
+    pub kind: String,
+    pub mime: Option<String>,
+    pub size: Option<i64>,
+    pub ask_comment_id: Option<String>,
+    pub created_at: i64,
+}
+
+/// Stores a new attachment: with its bytes, or empty with the hash of a
+/// one-time upload token.
+pub fn insert_ask_attachment(
+    conn: &Connection,
+    owner: Uuid,
+    id: &str,
+    kind: &str,
+    content: Option<(&str, &[u8])>,
+    upload: Option<(&str, i64)>,
+    now: i64,
+) -> anyhow::Result<()> {
+    let (mime, data) = content.unzip();
+    let size = data.map(|d| i64::try_from(d.len())).transpose()?;
+    let (hash, expires) = upload.unzip();
+    conn.execute(
+        "INSERT INTO ask_attachments
+         (owner_id, id, kind, mime, size, data, upload_token_hash, upload_expires_at, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            owner.to_string(),
+            id,
+            kind,
+            mime,
+            size,
+            data,
+            hash,
+            expires,
+            now
+        ],
+    )?;
+    Ok(())
+}
+
+/// The attachment whose upload token has this hash and is still valid:
+/// owner, ID and kind.
+pub fn ask_attachment_by_upload(
+    conn: &Connection,
+    hash: &str,
+    now: i64,
+) -> anyhow::Result<Option<(Uuid, String, String)>> {
+    conn.query_row(
+        "SELECT owner_id, id, kind FROM ask_attachments
+         WHERE upload_token_hash = ?1 AND upload_expires_at > ?2 AND data IS NULL",
+        params![hash, now],
+        |r| Ok((parse_uuid_col(r, 0)?, r.get(1)?, r.get(2)?)),
+    )
+    .optional()
+    .map_err(Into::into)
+}
+
+/// Stores the uploaded bytes and uses the upload token up. `false` when the
+/// token was used meanwhile.
+pub fn put_ask_attachment_data(
+    conn: &Connection,
+    owner: Uuid,
+    id: &str,
+    mime: &str,
+    data: &[u8],
+) -> anyhow::Result<bool> {
+    let size = i64::try_from(data.len())?;
+    let n = conn.execute(
+        "UPDATE ask_attachments
+         SET mime = ?3, size = ?4, data = ?5, upload_token_hash = NULL, upload_expires_at = NULL
+         WHERE owner_id = ?1 AND id = ?2 AND data IS NULL",
+        params![owner.to_string(), id, mime, size, data],
+    )?;
+    Ok(n > 0)
+}
+
+/// The metadata of an attachment.
+pub fn ask_attachment_row(
+    conn: &Connection,
+    owner: Uuid,
+    id: &str,
+) -> anyhow::Result<Option<AskAttachmentRow>> {
+    conn.query_row(
+        "SELECT id, kind, mime, size, ask_comment_id, created_at
+         FROM ask_attachments WHERE owner_id = ?1 AND id = ?2",
+        params![owner.to_string(), id],
+        |r| {
+            Ok(AskAttachmentRow {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                mime: r.get(2)?,
+                size: r.get(3)?,
+                ask_comment_id: r.get(4)?,
+                created_at: r.get(5)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(Into::into)
+}
+
+/// The media type and bytes of an uploaded attachment.
+pub fn ask_attachment_data(
+    conn: &Connection,
+    owner: Uuid,
+    id: &str,
+) -> anyhow::Result<Option<(String, Vec<u8>)>> {
+    conn.query_row(
+        "SELECT mime, data FROM ask_attachments
+         WHERE owner_id = ?1 AND id = ?2 AND data IS NOT NULL",
+        params![owner.to_string(), id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(Into::into)
+}
+
+/// Binds attachments to the question comment that references them. Returns
+/// how many were bound (only uploaded, not yet bound ones are).
+pub fn bind_ask_attachments(
+    conn: &Connection,
+    owner: Uuid,
+    ids: &[String],
+    comment_id: &str,
+) -> anyhow::Result<usize> {
+    let mut stmt = conn.prepare(
+        "UPDATE ask_attachments SET ask_comment_id = ?3
+         WHERE owner_id = ?1 AND id = ?2 AND data IS NOT NULL AND ask_comment_id IS NULL",
+    )?;
+    let mut n = 0;
+    for id in ids {
+        n += stmt.execute(params![owner.to_string(), id, comment_id])?;
+    }
+    Ok(n)
+}
+
+/// The question comments that hold attachments.
+pub fn bound_ask_attachments(conn: &Connection, owner: Uuid) -> anyhow::Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT ask_comment_id FROM ask_attachments
+         WHERE owner_id = ?1 AND ask_comment_id IS NOT NULL",
+    )?;
+    let rows = stmt.query_map(params![owner.to_string()], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Deletes the attachments of these question comments; returns how many.
+pub fn delete_ask_attachments_of(
+    conn: &Connection,
+    owner: Uuid,
+    comment_ids: &[String],
+) -> anyhow::Result<usize> {
+    let mut stmt =
+        conn.prepare("DELETE FROM ask_attachments WHERE owner_id = ?1 AND ask_comment_id = ?2")?;
+    let mut n = 0;
+    for id in comment_ids {
+        n += stmt.execute(params![owner.to_string(), id])?;
+    }
+    Ok(n)
+}
+
+/// Deletes attachments that were never bound to a question and are older
+/// than `before`; returns how many.
+pub fn purge_unbound_ask_attachments(conn: &Connection, before: i64) -> anyhow::Result<usize> {
+    Ok(conn.execute(
+        "DELETE FROM ask_attachments WHERE ask_comment_id IS NULL AND created_at < ?1",
+        params![before],
+    )?)
 }
 
 // ----- API tokens -------------------------------------------------------------

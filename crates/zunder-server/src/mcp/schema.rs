@@ -11,7 +11,7 @@ use zunder_core::ask::{
     MAX_ASK_CONTEXT_CHARS, MAX_ASK_DECISIONS, MAX_ASK_DECISION_CHARS, MAX_ASK_DESCRIPTION_CHARS,
     MAX_ASK_DOCUMENT_CHARS, MAX_ASK_DOCUMENT_TITLE_CHARS, MAX_ASK_HEADER_CHARS,
     MAX_ASK_LABEL_CHARS, MAX_ASK_NOTES, MAX_ASK_NOTE_CHARS, MAX_ASK_OPTIONS, MAX_ASK_QUESTIONS,
-    MAX_ASK_QUESTION_CHARS, MIN_ASK_OPTIONS,
+    MAX_ASK_QUESTION_CHARS, MAX_QUESTION_ATTACHMENTS, MIN_ASK_OPTIONS,
 };
 use zunder_core::defer::FREE_DEFERRALS;
 use zunder_core::model::{MAX_DEFERRALS, MAX_TASK_PR_URLS};
@@ -303,6 +303,35 @@ const APPROVAL: &str = "Freigabe eines Entwurfs (nur zusammen mit status: feedba
     Änderung), reine Hinweise als notes. Der Server schreibt den Frage-Kommentar wie bei \
     questions; der Entwurf steht nur in der Struktur, nicht im Kommentartext.";
 
+const QUESTION_ATTACHMENTS: &str = "Anhänge zur Frage (optional, selten): attachment_id aus \
+    upload_attachment, z. B. ein Screenshot des Fehlers, um den es geht. Nur wenn die Frage ohne \
+    Bild schlechter zu beantworten ist.";
+
+const OPTION_ATTACHMENT: &str = "Anhang, der genau diese Option zeigt (optional, selten): \
+    attachment_id aus upload_attachment, z. B. ein Screenshot oder Mockup je Layout-Variante. \
+    Nur wenn sich die Varianten in Worten nicht klar unterscheiden lassen.";
+
+const UPLOAD_ATTACHMENT: &str = "Legt einen Anhang für eine strukturierte Rückfrage an: einen \
+    Screenshot (kind: image; PNG, JPEG, GIF oder WebP, höchstens 10 MB) oder ein klickbares Mockup \
+    (kind: mockup; eine einzelne HTML-Datei, CSS und JS inline, Bilder nur als data:-URL, kein \
+    Netz, höchstens 1 MB). Die gelieferte attachment_id danach in questions[].attachments (zur \
+    Frage) oder questions[].options[].attachment (zu einer Option) von update_task bzw. \
+    create_task mit status: feedback angeben.\n\n\
+    SPARSAM: Anhänge sind optional und die Ausnahme. Nur verwenden, wenn der Mensch die Frage \
+    ohne Bild schlechter beantworten kann (UI-Varianten vergleichen, einen sichtbaren Fehler \
+    zeigen, ein Layout abstimmen) und der Aufwand gerechtfertigt ist. Ein Screenshot, den es \
+    schon gibt, ist billig; ein Mockup eigens zu bauen lohnt nur, wenn Worte und Screenshots die \
+    Varianten nicht klar machen. Nichts anhängen, was ein Satz erklärt.\n\n\
+    Bytes übertragen: Liegt die Datei auf der Platte, ohne html und data_base64 aufrufen und \
+    upload.command im Terminal ausführen, vorher FILE=<Pfad> setzen (gültig 1 Std.): so laufen \
+    die Bytes nicht durch das Modell. Ohne Terminal: html (Mockup als Text) oder data_base64 \
+    (kleines Bild, höchstens 2 MB). Mockups laufen abgeschottet; Skripte gehen nur im Browser, \
+    nicht in der App. Klickbarkeit daher möglichst mit reinem HTML/CSS bauen (details/summary, \
+    :target, :checked), Skripte nur als Zugabe.\n\n\
+    Zunder bewahrt Anhänge nur bis zur Antwort auf und löscht sie dann, ebenso bei einer neuen \
+    Rückfrage oder wenn die Aufgabe feedback verlässt; nie verwendete nach einem Tag. Jede \
+    Rückfrage braucht eigene Anhänge.";
+
 const CONTEXT: &str = "Begründung und Hintergrund zur strukturierten Rückfrage (Markdown, \
     optional, nur mit questions oder approval). Die Oberfläche zeigt ihn eingeklappt.";
 
@@ -372,6 +401,7 @@ fn ask_params() -> Vec<(&'static str, Value)> {
                 "maxLength": MAX_ASK_DESCRIPTION_CHARS,
                 "description": "Was die Wahl bedeutet oder kostet (optional).",
             },
+            "attachment": {"type": "string", "description": OPTION_ATTACHMENT},
         },
         "required": ["label"],
         "additionalProperties": false,
@@ -403,6 +433,12 @@ fn ask_params() -> Vec<(&'static str, Value)> {
             "multi": {
                 "type": "boolean",
                 "description": "Mehrere Optionen wählbar (Standard false).",
+            },
+            "attachments": {
+                "type": "array",
+                "maxItems": MAX_QUESTION_ATTACHMENTS,
+                "items": {"type": "string"},
+                "description": QUESTION_ATTACHMENTS,
             },
         },
         "required": ["question", "options"],
@@ -1195,6 +1231,40 @@ pub fn definitions() -> Vec<ToolDef> {
             read_only: true,
             destructive: false,
             idempotent: true,
+        },
+        ToolDef {
+            name: "upload_attachment",
+            title: "Anhang für eine Rückfrage anlegen",
+            description: UPLOAD_ATTACHMENT,
+            input_schema: object(
+                vec![
+                    (
+                        "kind",
+                        enumeration(
+                            vec!["image", "mockup"],
+                            "image: Screenshot; mockup: klickbares HTML-Mockup.",
+                        ),
+                    ),
+                    (
+                        "html",
+                        string(
+                            "Nur bei mockup und ohne Terminal: das HTML-Dokument selbst \
+                            (eigenständig, ohne externe Dateien).",
+                        ),
+                    ),
+                    (
+                        "data_base64",
+                        string(
+                            "Nur bei image und ohne Terminal: die Bilddatei als Base64 (auch als \
+                            data:-URL), höchstens 2 MB.",
+                        ),
+                    ),
+                ],
+                &["kind"],
+            ),
+            read_only: false,
+            destructive: false,
+            idempotent: false,
         },
         ToolDef {
             name: "add_comment",

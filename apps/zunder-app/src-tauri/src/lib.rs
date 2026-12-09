@@ -7,7 +7,7 @@
 //!
 //! - [`commands`]: `local_snapshot`, `local_apply`, `sync_now`,
 //!   `get_config`, `set_config`, the server calls `task_history`,
-//!   `flame_start`, `flame_stop`, `file_upload`, `file_get`, and the app settings `app_info`,
+//!   `flame_start`, `flame_stop`, `file_upload`, `file_get`, `ask_attachment_get`, and the app settings `app_info`,
 //!   `set_autostart`, `check_update`, `restart_app`, `test_notification`
 //! - [`background`]: sync loop (every 30 s, after local changes, on resume
 //!   and when the webview reports the network is back)
@@ -193,6 +193,7 @@ pub fn run() {
             commands::goal_hours,
             commands::file_upload,
             commands::file_get,
+            commands::ask_attachment_get,
             commands::task_suggest,
             commands::app_info,
             commands::set_autostart,

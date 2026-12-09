@@ -451,6 +451,14 @@
           "items": {
             "additionalProperties": false,
             "properties": {
+              "attachments": {
+                "description": "Anhänge zur Frage (optional, selten): attachment_id aus upload_attachment, z. B. ein Screenshot des Fehlers, um den es geht. Nur wenn die Frage ohne Bild schlechter zu beantworten ist.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "type": "array"
+              },
               "header": {
                 "description": "Kurzer Titel der Frage, z. B. „Backend“ (optional).",
                 "maxLength": 24,
@@ -464,6 +472,10 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "attachment": {
+                      "description": "Anhang, der genau diese Option zeigt (optional, selten): attachment_id aus upload_attachment, z. B. ein Screenshot oder Mockup je Layout-Variante. Nur wenn sich die Varianten in Worten nicht klar unterscheiden lassen.",
+                      "type": "string"
+                    },
                     "description": {
                       "description": "Was die Wahl bedeutet oder kostet (optional).",
                       "maxLength": 200,
@@ -889,6 +901,14 @@
           "items": {
             "additionalProperties": false,
             "properties": {
+              "attachments": {
+                "description": "Anhänge zur Frage (optional, selten): attachment_id aus upload_attachment, z. B. ein Screenshot des Fehlers, um den es geht. Nur wenn die Frage ohne Bild schlechter zu beantworten ist.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "type": "array"
+              },
               "header": {
                 "description": "Kurzer Titel der Frage, z. B. „Backend“ (optional).",
                 "maxLength": 24,
@@ -902,6 +922,10 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "attachment": {
+                      "description": "Anhang, der genau diese Option zeigt (optional, selten): attachment_id aus upload_attachment, z. B. ein Screenshot oder Mockup je Layout-Variante. Nur wenn sich die Varianten in Worten nicht klar unterscheiden lassen.",
+                      "type": "string"
+                    },
                     "description": {
                       "description": "Was die Wahl bedeutet oder kostet (optional).",
                       "maxLength": 200,
@@ -1785,6 +1809,43 @@
     },
     "name": "get_task_history",
     "title": "Änderungsprotokoll"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Anhang für eine Rückfrage anlegen"
+    },
+    "description": "Legt einen Anhang für eine strukturierte Rückfrage an: einen Screenshot (kind: image; PNG, JPEG, GIF oder WebP, höchstens 10 MB) oder ein klickbares Mockup (kind: mockup; eine einzelne HTML-Datei, CSS und JS inline, Bilder nur als data:-URL, kein Netz, höchstens 1 MB). Die gelieferte attachment_id danach in questions[].attachments (zur Frage) oder questions[].options[].attachment (zu einer Option) von update_task bzw. create_task mit status: feedback angeben.\n\nSPARSAM: Anhänge sind optional und die Ausnahme. Nur verwenden, wenn der Mensch die Frage ohne Bild schlechter beantworten kann (UI-Varianten vergleichen, einen sichtbaren Fehler zeigen, ein Layout abstimmen) und der Aufwand gerechtfertigt ist. Ein Screenshot, den es schon gibt, ist billig; ein Mockup eigens zu bauen lohnt nur, wenn Worte und Screenshots die Varianten nicht klar machen. Nichts anhängen, was ein Satz erklärt.\n\nBytes übertragen: Liegt die Datei auf der Platte, ohne html und data_base64 aufrufen und upload.command im Terminal ausführen, vorher FILE=<Pfad> setzen (gültig 1 Std.): so laufen die Bytes nicht durch das Modell. Ohne Terminal: html (Mockup als Text) oder data_base64 (kleines Bild, höchstens 2 MB). Mockups laufen abgeschottet; Skripte gehen nur im Browser, nicht in der App. Klickbarkeit daher möglichst mit reinem HTML/CSS bauen (details/summary, :target, :checked), Skripte nur als Zugabe.\n\nZunder bewahrt Anhänge nur bis zur Antwort auf und löscht sie dann, ebenso bei einer neuen Rückfrage oder wenn die Aufgabe feedback verlässt; nie verwendete nach einem Tag. Jede Rückfrage braucht eigene Anhänge.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "data_base64": {
+          "description": "Nur bei image und ohne Terminal: die Bilddatei als Base64 (auch als data:-URL), höchstens 2 MB.",
+          "type": "string"
+        },
+        "html": {
+          "description": "Nur bei mockup und ohne Terminal: das HTML-Dokument selbst (eigenständig, ohne externe Dateien).",
+          "type": "string"
+        },
+        "kind": {
+          "description": "image: Screenshot; mockup: klickbares HTML-Mockup.",
+          "enum": [
+            "image",
+            "mockup"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "name": "upload_attachment",
+    "title": "Anhang für eine Rückfrage anlegen"
   },
   {
     "annotations": {
