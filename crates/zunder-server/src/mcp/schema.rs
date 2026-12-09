@@ -14,7 +14,7 @@ use zunder_core::ask::{
     MAX_ASK_QUESTION_CHARS, MIN_ASK_OPTIONS,
 };
 use zunder_core::defer::FREE_DEFERRALS;
-use zunder_core::model::MAX_DEFERRALS;
+use zunder_core::model::{MAX_DEFERRALS, MAX_TASK_PR_URLS};
 use zunder_core::{
     AreaState, ForWhom, GoalState, PhoenixRole, ProjectKind, ProjectStatus, ProjectView,
     RecurrenceFrom, RecurrenceUnit, TaskStatus, TaskType, WeekdayCode, Weight,
@@ -141,6 +141,18 @@ fn vault_links() -> Value {
     json!({
         "type": "array",
         "description": "Verweise auf Notizen im Obsidian-Vault (Pfade oder obsidian://-URIs); ersetzt die ganze Liste.",
+        "items": {"type": "string", "minLength": 1},
+    })
+}
+
+fn pr_urls(nullable: bool) -> Value {
+    json!({
+        "type": if nullable { json!(["array", "null"]) } else { json!("array") },
+        "description": format!(
+            "Weitere PRs dieser Aufgabe, z. B. in anderen Repos; pr_url bleibt der Haupt-PR. \
+             http(s)-URLs, verschieden, höchstens {MAX_TASK_PR_URLS}; ersetzt die ganze Liste.{}",
+            if nullable { " [] oder null entfernt alle." } else { "" }
+        ),
         "items": {"type": "string", "minLength": 1},
     })
 }
@@ -509,6 +521,7 @@ fn task_fields(nullable: bool) -> Vec<(&'static str, Value)> {
         ("plan", text("Plan (Markdown), z. B. aus dem Dev-Modus.")),
         ("branch", text("Git-Branch der Umsetzung.")),
         ("pr_url", text("URL des Pull Requests (http/https).")),
+        ("pr_urls", pr_urls(nullable)),
         ("session_url", text(SESSION_URL)),
         ("ask_summary", text(ASK_SUMMARY)),
         (

@@ -73,6 +73,10 @@ pub mod fields {
         pub const PLAN: &str = "plan";
         pub const BRANCH: &str = "branch";
         pub const PR_URL: &str = "pr_url";
+        /// Further PRs of the task, e.g. in other repos (list of http(s)
+        /// URLs, see [`crate::model::MAX_TASK_PR_URLS`]); `pr_url` stays the
+        /// main PR.
+        pub const PR_URLS: &str = "pr_urls";
         pub const SESSION_URL: &str = "session_url";
         pub const ASK_SUMMARY: &str = "ask_summary";
         pub const TIMING_REF: &str = "timing_ref";
@@ -138,6 +142,7 @@ pub mod fields {
             PLAN,
             BRANCH,
             PR_URL,
+            PR_URLS,
             SESSION_URL,
             ASK_SUMMARY,
             TIMING_REF,
@@ -250,6 +255,9 @@ pub const MAX_ASK_SUMMARY_CHARS: usize = 120;
 
 /// Maximum number of entries in a task's `blocked_by`.
 pub const MAX_BLOCKED_BY: usize = 100;
+
+/// Most entries in a task's `pr_urls`.
+pub const MAX_TASK_PR_URLS: usize = 20;
 /// Most entries in `flame_log` of one task.
 pub const MAX_FLAME_LOG: usize = 1000;
 
@@ -997,6 +1005,8 @@ pub struct Task {
     pub plan: Option<String>,
     pub branch: Option<String>,
     pub pr_url: Option<String>,
+    /// Further PRs besides `pr_url`, as stored.
+    pub pr_urls: Vec<String>,
     pub session_url: Option<String>,
     pub ask_summary: Option<String>,
     pub timing_ref: Option<String>,
@@ -1152,6 +1162,8 @@ enum Shape {
     Answers,
     Repo,
     HttpUrl,
+    /// Distinct http(s) URLs, at most [`MAX_TASK_PR_URLS`].
+    HttpUrlList,
     ProjectKey,
     TaskRef,
 }
@@ -1200,6 +1212,7 @@ fn shape_of(kind: EntityKind, field: &str) -> Option<Shape> {
             t::PHOENIX => Shape::Phoenix,
             t::RECURRENCE => Shape::Recurrence,
             t::PR_URL | t::SESSION_URL => Shape::HttpUrl,
+            t::PR_URLS => Shape::HttpUrlList,
             t::ASK_SUMMARY => Shape::Summary,
             t::REF => Shape::TaskRef,
             t::WAITING_ON => Shape::Title,
@@ -1471,6 +1484,20 @@ fn check_shape(shape: Shape, field: &str, value: &Value) -> Result<(), ValueErro
             if !is_http_url(s) {
                 return Err(ValueError::invalid(format!(
                     "„{field}“ muss eine http(s)-URL sein."
+                )));
+            }
+        }
+        Shape::HttpUrlList => {
+            let ok = value.as_array().is_some_and(|items| {
+                let mut seen = std::collections::HashSet::new();
+                items.len() <= MAX_TASK_PR_URLS
+                    && items
+                        .iter()
+                        .all(|v| v.as_str().is_some_and(|s| is_http_url(s) && seen.insert(s)))
+            });
+            if !ok {
+                return Err(ValueError::invalid(format!(
+                    "„{field}“ muss eine Liste verschiedener http(s)-URLs sein (höchstens {MAX_TASK_PR_URLS})."
                 )));
             }
         }
@@ -2152,6 +2179,31 @@ mod tests {
             json!("github.com/owner/repo/pull/1"),
         );
         bad(EntityKind::Task, "pr_url", json!("ftp://example.org/x"));
+    }
+
+    #[test]
+    fn pr_urls() {
+        let pr = |n: usize| format!("https://github.com/owner/repo/pull/{n}");
+        ok(EntityKind::Task, "pr_urls", json!([]));
+        ok(EntityKind::Task, "pr_urls", Value::Null);
+        ok(
+            EntityKind::Task,
+            "pr_urls",
+            json!([pr(1), "https://github.com/owner/other/pull/1"]),
+        );
+        let max: Vec<String> = (1..=MAX_TASK_PR_URLS).map(pr).collect();
+        ok(EntityKind::Task, "pr_urls", json!(max));
+        let too_many: Vec<String> = (1..=MAX_TASK_PR_URLS + 1).map(pr).collect();
+        bad(EntityKind::Task, "pr_urls", json!(too_many));
+        bad(EntityKind::Task, "pr_urls", json!([pr(1), pr(1)]));
+        bad(EntityKind::Task, "pr_urls", json!(["ftp://example.org/x"]));
+        bad(
+            EntityKind::Task,
+            "pr_urls",
+            json!(["github.com/o/r/pull/1"]),
+        );
+        bad(EntityKind::Task, "pr_urls", json!([1]));
+        bad(EntityKind::Task, "pr_urls", json!(pr(1)));
     }
 
     #[test]

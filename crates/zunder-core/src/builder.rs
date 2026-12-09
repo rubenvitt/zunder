@@ -102,6 +102,7 @@ pub struct NewTask {
     pub plan: Option<String>,
     pub branch: Option<String>,
     pub pr_url: Option<String>,
+    pub pr_urls: Vec<String>,
     pub session_url: Option<String>,
     pub ask_summary: Option<String>,
     pub clickup_id: Option<String>,
@@ -269,6 +270,9 @@ impl<'c> OpBatch<'c> {
         }
         if !new.vault_links.is_empty() {
             self.set_task(id, f::VAULT_LINKS, new.vault_links);
+        }
+        if !new.pr_urls.is_empty() {
+            self.set_task(id, f::PR_URLS, new.pr_urls);
         }
         if !new.links.is_empty() {
             let links = serde_json::to_value(new.links).expect("links serialize");
@@ -444,6 +448,7 @@ mod tests {
                 title: None,
             }],
             vault_links: vec!["Projekte/Zunder.md".into()],
+            pr_urls: vec!["https://github.com/rubeen/zunder/pull/1".into()],
             phoenix: Some(Phoenix {
                 role: crate::model::PhoenixRole::Flamme,
                 fire: crate::model::IsoWeek::parse("2026-W42").unwrap(),
@@ -461,6 +466,7 @@ mod tests {
         let task = state.task(parent).unwrap();
         assert_eq!(task.title, "Sync bauen");
         assert_eq!(task.links.len(), 1);
+        assert_eq!(task.pr_urls, ["https://github.com/rubeen/zunder/pull/1"]);
         assert_eq!(state.effective_project(child), Some(project));
         assert_eq!(state.project(project).unwrap().view, ProjectView::Board);
     }

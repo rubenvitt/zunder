@@ -1,4 +1,4 @@
-// Status of linked GitHub PRs (`pr_url`), read through `POST /api/pr-status`.
+// Status of linked GitHub PRs (`pr_url`, `pr_urls`), read through `POST /api/pr-status`.
 //
 // Components call `prStatus(url)` while rendering. Unknown links are collected
 // and asked in one batch shortly after; the answer lands in a store, so every
@@ -10,7 +10,7 @@
 // error, `prStatus` stays `undefined` and the UI shows the plain link.
 
 import { createStore, reconcile } from "solid-js/store";
-import type { PrStatus, PrStatuses } from "../sync/types";
+import type { PrStatus, PrStatuses, Task } from "../sync/types";
 import { api } from "./store";
 
 type Fetch = (urls: string[]) => Promise<PrStatuses>;
@@ -131,6 +131,17 @@ export function createPrTracker(fetch: () => Fetch, now: () => number = Date.now
 /** Same rule as the server: `https://github.com/{owner}/{repo}/pull/{n}…`. */
 export function isGithubPr(url: string): boolean {
   return /^https?:\/\/(www\.)?github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*(?:[/?#]|$)/i.test(url.trim());
+}
+
+/** All PR links of a task: the main PR (`pr_url`) first, then `pr_urls`, without blanks or doubles. */
+export function taskPrUrls(task: Pick<Task, "pr_url" | "pr_urls">): string[] {
+  return [...new Set([task.pr_url, ...task.pr_urls].map((u) => u?.trim() ?? "").filter(Boolean))];
+}
+
+/** Whether every GitHub PR among `urls` is merged (at least one; other links have no status and do not count). */
+export function allPrsMerged(urls: string[], status: (url: string) => PrStatus | null | undefined = prStatus): boolean {
+  const prs = urls.filter(isGithubPr);
+  return prs.length > 0 && prs.every((u) => status(u)?.state === "merged");
 }
 
 let shared: PrTracker | null = null;

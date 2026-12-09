@@ -49,6 +49,16 @@ describe("field checks", () => {
     expect(checkField("task", "links", [{ url: "kein link" }])?.code).toBe("invalid_value");
     expect(checkField("task", "links", [{ url: "https://example.org", extra: 1 }])?.code).toBe("invalid_value");
     expect(checkField("task", "pr_url", "ftp://example.org/x")?.code).toBe("invalid_value");
+    const pr = (n: number) => `https://github.com/o/r/pull/${n}`;
+    expect(checkField("task", "pr_urls", [])).toBeNull();
+    expect(checkField("task", "pr_urls", null)).toBeNull();
+    expect(checkField("task", "pr_urls", [pr(1), "https://github.com/o/web/pull/1"])).toBeNull();
+    expect(checkField("task", "pr_urls", Array.from({ length: 20 }, (_, i) => pr(i + 1)))).toBeNull();
+    expect(checkField("task", "pr_urls", Array.from({ length: 21 }, (_, i) => pr(i + 1)))?.code).toBe("invalid_value");
+    expect(checkField("task", "pr_urls", [pr(1), pr(1)])?.code).toBe("invalid_value");
+    expect(checkField("task", "pr_urls", ["ftp://example.org/x"])?.code).toBe("invalid_value");
+    expect(checkField("task", "pr_urls", [1])?.code).toBe("invalid_value");
+    expect(checkField("task", "pr_urls", pr(1))?.code).toBe("invalid_value");
     expect(checkField("task", "session_url", "https://claude.ai/code/session_01abc")).toBeNull();
     expect(checkField("task", "session_url", "claude.ai/code/session_01abc")?.code).toBe("invalid_value");
     expect(checkField("task", "ask_summary", "Postgres oder SQLite für den Cache?")).toBeNull();

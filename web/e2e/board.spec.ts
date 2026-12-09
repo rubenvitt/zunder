@@ -111,6 +111,12 @@ test("PR-Status als Badge auf der Karte und im Detail", async ({ page }) => {
   seeder.task(`Unbekannt ${s}`, { location: loc, status: "review", pr_url: "https://github.com/mock/app/pull/99" });
   const epic = seeder.task(`Gemergt mit Rest ${s}`, { location: loc, status: "review", pr_url: "https://github.com/mock/app/pull/3" });
   seeder.task(`Rest offen ${s}`, { parent_id: epic });
+  seeder.task(`Zwei Repos ${s}`, {
+    location: loc,
+    status: "review",
+    pr_url: "https://github.com/mock/app/pull/3",
+    pr_urls: ["https://github.com/mock/app/pull/1"],
+  });
   await seeder.push(page);
   await openApp(page, "#/dev");
 
@@ -126,6 +132,11 @@ test("PR-Status als Badge auf der Karte und im Detail", async ({ page }) => {
   await expect(card(page, `Gemergt mit Rest ${s}`).locator(".pr-badge")).toHaveAttribute("data-state", "merged");
   await expect(card(page, `Gemergt mit Rest ${s}`).getByRole("button", { name: "Abschließen" })).toHaveCount(0);
 
+  // One of two PRs still open: a badge per PR, nothing to close yet.
+  await expect(card(page, `Zwei Repos ${s}`).locator(".pr-badge")).toHaveCount(2);
+  await expect(card(page, `Zwei Repos ${s}`).locator('.pr-badge[data-state="open"]')).toHaveCount(1);
+  await expect(card(page, `Zwei Repos ${s}`).getByRole("button", { name: "Abschließen" })).toHaveCount(0);
+
   // Merged PR: closing is offered, not done by itself.
   await expect.poll(async () => (await entityFields(page, "task", merged)).status).toBe("review");
   await card(page, `Gemergt ${s}`).getByRole("button", { name: "Abschließen" }).click();
@@ -137,6 +148,15 @@ test("PR-Status als Badge auf der Karte und im Detail", async ({ page }) => {
   await expect(chips).toContainText("Freigegeben");
   await expect(chips).toContainText("CI rot");
   await expect(chips).toContainText("#1 Anmeldung verbessern");
+
+  // Further PRs in the detail: status per PR, add and remove.
+  await card(page, `Zwei Repos ${s}`).click();
+  await expect(page.getByTestId("pr-status")).toHaveCount(2);
+  await page.getByLabel("Weiterer PR").fill("https://github.com/mock/app/pull/99");
+  await page.getByRole("button", { name: "PR hinzufügen" }).click();
+  await expect(card(page, `Zwei Repos ${s}`).locator(".card-pr")).toHaveCount(3);
+  await page.getByRole("button", { name: "PR entfernen" }).first().click();
+  await expect(card(page, `Zwei Repos ${s}`).locator(".card-pr")).toHaveCount(2);
 });
 
 test("Umsortieren zwischen Rängen des ClickUp-Imports", async ({ page }) => {

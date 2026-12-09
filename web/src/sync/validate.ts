@@ -59,6 +59,8 @@ export const TITLE_MAX = 500;
 export const ASK_SUMMARY_MAX = 120;
 /** Most entries in a task's `blocked_by` (core: model::MAX_BLOCKED_BY). */
 export const MAX_BLOCKED_BY = 100;
+/** Most entries in a task's `pr_urls` (core: model::MAX_TASK_PR_URLS). */
+export const MAX_TASK_PR_URLS = 20;
 /** Most entries in a task's `flame_log` (core: model::MAX_FLAME_LOG). */
 export const MAX_FLAME_LOG = 1000;
 export const MAX_FUTURE_MS = 24 * 60 * 60 * 1000;
@@ -168,6 +170,7 @@ type Shape =
   | "answers"
   | "repo"
   | "http_url"
+  | "http_url_list"
   | "project_key"
   | "task_ref"
   | readonly string[];
@@ -202,6 +205,7 @@ const SHAPES: Record<EntityKind, Record<string, Shape>> = {
     plan: "text",
     branch: "text",
     pr_url: "http_url",
+    pr_urls: "http_url_list",
     session_url: "http_url",
     ask_summary: "summary",
     timing_ref: "text",
@@ -259,6 +263,7 @@ const FIELD_LABELS: Record<string, string> = {
   day_rank: "Reihenfolge am Tag",
   flame_log: `Flammen-Historie (Liste von Beginn und Ende, höchstens ${MAX_FLAME_LOG} Einträge)`,
   pr_url: "PR-Link (http(s)-URL)",
+  pr_urls: `Weitere PRs (verschiedene http(s)-URLs, höchstens ${MAX_TASK_PR_URLS})`,
   session_url: "Chat-Link (http(s)-URL)",
   ask_summary: `Kurzfassung der Rückfrage (eine Zeile, höchstens ${ASK_SUMMARY_MAX} Zeichen)`,
   repo: "Repository (owner/name)",
@@ -355,6 +360,8 @@ function shapeOk(shape: Shape, v: JsonValue): boolean {
       return typeof v === "string" && isValidRepo(v);
     case "http_url":
       return typeof v === "string" && isHttpUrl(v);
+    case "http_url_list":
+      return Array.isArray(v) && v.length <= MAX_TASK_PR_URLS && v.every((x) => typeof x === "string" && isHttpUrl(x)) && new Set(v).size === v.length;
     case "project_key":
       return typeof v === "string" && isValidKey(v);
     case "task_ref":

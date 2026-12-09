@@ -1,0 +1,166 @@
+{
+  "name": "validierung-weitere-prs",
+  "description": "pr_urls ist eine Liste verschiedener http(s)-URLs mit höchstens 20 Einträgen: doppelte, nicht-http, mehr als 20 oder Nicht-Texte sind ungültig; 20 Einträge und zwei verschiedene PRs werden angenommen.",
+  "kind": "validate",
+  "now_ms": 1760000101000,
+  "state": [],
+  "push": [
+    {
+      "op_id": "v000700080000f0000000700",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000701",
+      "field": "title",
+      "value": "Doppelt",
+      "hlc": "1760000100000:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000701",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000701",
+      "field": "pr_urls",
+      "value": [
+        "https://github.com/o/r/pull/1",
+        "https://github.com/o/r/pull/1"
+      ],
+      "hlc": "1760000100001:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000702",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000702",
+      "field": "title",
+      "value": "Falsches Schema",
+      "hlc": "1760000100002:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000703",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000702",
+      "field": "pr_urls",
+      "value": [
+        "https://github.com/o/r/pull/1",
+        "ftp://example.org/x"
+      ],
+      "hlc": "1760000100003:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000704",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000703",
+      "field": "title",
+      "value": "Zu viele",
+      "hlc": "1760000100004:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000705",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000703",
+      "field": "pr_urls",
+      "value": [
+        "https://github.com/o/r/pull/1",
+        "https://github.com/o/r/pull/2",
+        "https://github.com/o/r/pull/3",
+        "https://github.com/o/r/pull/4",
+        "https://github.com/o/r/pull/5",
+        "https://github.com/o/r/pull/6",
+        "https://github.com/o/r/pull/7",
+        "https://github.com/o/r/pull/8",
+        "https://github.com/o/r/pull/9",
+        "https://github.com/o/r/pull/10",
+        "https://github.com/o/r/pull/11",
+        "https://github.com/o/r/pull/12",
+        "https://github.com/o/r/pull/13",
+        "https://github.com/o/r/pull/14",
+        "https://github.com/o/r/pull/15",
+        "https://github.com/o/r/pull/16",
+        "https://github.com/o/r/pull/17",
+        "https://github.com/o/r/pull/18",
+        "https://github.com/o/r/pull/19",
+        "https://github.com/o/r/pull/20",
+        "https://github.com/o/r/pull/21"
+      ],
+      "hlc": "1760000100005:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000706",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000704",
+      "field": "title",
+      "value": "Kein Text",
+      "hlc": "1760000100006:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000707",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000704",
+      "field": "pr_urls",
+      "value": [
+        "https://github.com/o/r/pull/1",
+        7
+      ],
+      "hlc": "1760000100007:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000708",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000705",
+      "field": "title",
+      "value": "Zwanzig",
+      "hlc": "1760000100008:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000709",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000705",
+      "field": "pr_urls",
+      "value": [
+        "https://github.com/o/r/pull/1",
+        "https://github.com/o/r/pull/2",
+        "https://github.com/o/r/pull/3",
+        "https://github.com/o/r/pull/4",
+        "https://github.com/o/r/pull/5",
+        "https://github.com/o/r/pull/6",
+        "https://github.com/o/r/pull/7",
+        "https://github.com/o/r/pull/8",
+        "https://github.com/o/r/pull/9",
+        "https://github.com/o/r/pull/10",
+        "https://github.com/o/r/pull/11",
+        "https://github.com/o/r/pull/12",
+        "https://github.com/o/r/pull/13",
+        "https://github.com/o/r/pull/14",
+        "https://github.com/o/r/pull/15",
+        "https://github.com/o/r/pull/16",
+        "https://github.com/o/r/pull/17",
+        "https://github.com/o/r/pull/18",
+        "https://github.com/o/r/pull/19",
+        "https://github.com/o/r/pull/20"
+      ],
+      "hlc": "1760000100009:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000710",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000706",
+      "field": "title",
+      "value": "Zwei Repos",
+      "hlc": "1760000100010:00000:web-test"
+    },
+    {
+      "op_id": "v000700080000f0000000711",
+      "entity": "task",
+      "entity_id": "v000700080000c0000000706",
+      "field": "pr_urls",
+      "value": [
+        "https://github.com/o/r/pull/2",
+        "https://github.com/o/andere/pull/3"
+      ],
+      "hlc": "1760000100011:00000:web-test"
+    }
+  ],
+  "expected_rejected": {
+    "v000700080000c0000000701": "invalid_value",
+    "v000700080000c0000000702": "invalid_value",
+    "v000700080000c0000000703": "invalid_value",
+    "v000700080000c0000000704": "invalid_value"
+  }
+}

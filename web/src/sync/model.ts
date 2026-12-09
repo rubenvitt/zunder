@@ -158,6 +158,7 @@ export function toTask(e: EntityState): Task {
     plan: str(value(e, "plan")),
     branch: str(value(e, "branch")),
     pr_url: str(value(e, "pr_url")),
+    pr_urls: stringArray(value(e, "pr_urls")),
     session_url: str(value(e, "session_url")),
     ask_summary: str(value(e, "ask_summary")),
     timing_ref: str(value(e, "timing_ref")),

@@ -2046,6 +2046,7 @@ h2.tone-violet::before {
 }
 .card-dev {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
   font-size: 0.78rem;
@@ -2552,6 +2553,17 @@ h2.tone-violet::before {
 }
 .detail-meta .btn {
   margin-left: auto;
+}
+.link-item.pr-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.pr-item-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
 }
 .link-list {
   list-style: none;
