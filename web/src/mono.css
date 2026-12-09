@@ -1,0 +1,443 @@
+/* Zunder – mono. Replaces the glass layer: flat, hairlines, ink on paper.
+   Rules:
+   - Black and white carry everything. Greys only as steps between them.
+   - Structure comes from 1px lines, never from shadows, gradients or blur.
+   - One signal colour (red) for what is overdue or broken. Nothing else is coloured:
+     status differs by shape (how far the check is filled, dashed, struck through).
+   - One type family (Geist), its mono cut for numbers, dates, refs and keys. */
+
+:root {
+  --canvas: #ffffff;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f5f5f5;
+  --surface-3: #ebebeb;
+  --sidebar-bg: #fafafa;
+  --border: #e6e6e6;
+  --border-strong: #cfcfcf;
+  --text: #0a0a0a;
+  --text-2: #3d3d3d;
+  --muted: #737373;
+
+  /* The accent is ink: the primary action is black, the selection is black. */
+  --accent: #0a0a0a;
+  --accent-hover: #262626;
+  --accent-solid: #0a0a0a;
+  --accent-solid-hover: #262626;
+  --accent-soft: #f0f0f0;
+  --accent-softer: #f7f7f7;
+  --accent-fg: #0a0a0a;
+  --accent-text: #ffffff;
+  --flame-from: #0a0a0a;
+  --flame-to: #0a0a0a;
+  --flame: #0a0a0a;
+
+  /* The one signal colour. */
+  --danger: #d92d20;
+  --danger-soft: transparent;
+  --warning: #0a0a0a;
+  --warning-soft: transparent;
+  --success: #0a0a0a;
+  --success-soft: transparent;
+  --info: #0a0a0a;
+  --info-soft: transparent;
+  --violet: #0a0a0a;
+  --violet-soft: transparent;
+  --on-danger: #ffffff;
+  --on-warning: #ffffff;
+  --on-info: #ffffff;
+  --focus: #0a0a0a;
+
+  --shadow-sm: none;
+  --shadow: none;
+  --shadow-lg: 0 0 0 1px var(--border-strong), 0 16px 40px -24px rgb(0 0 0 / 0.25);
+  --sheet-shadow: none;
+
+  --radius: 8px;
+  --radius-small: 6px;
+  --radius-xs: 4px;
+  --gap: 0px;
+
+  --font: "Geist Variable", "Geist", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --display: var(--font);
+  --mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #0a0a0a;
+    --bg: #0a0a0a;
+    --surface: #0a0a0a;
+    --surface-2: #161616;
+    --surface-3: #212121;
+    --sidebar-bg: #0f0f0f;
+    --border: #232323;
+    --border-strong: #3a3a3a;
+    --text: #fafafa;
+    --text-2: #c7c7c7;
+    --muted: #8a8a8a;
+    --accent: #fafafa;
+    --accent-hover: #e5e5e5;
+    --accent-solid: #fafafa;
+    --accent-solid-hover: #e5e5e5;
+    --accent-soft: #1c1c1c;
+    --accent-softer: #141414;
+    --accent-fg: #fafafa;
+    --accent-text: #0a0a0a;
+    --flame-from: #fafafa;
+    --flame-to: #fafafa;
+    --flame: #fafafa;
+    --danger: #ff6b5e;
+    --warning: #fafafa;
+    --success: #fafafa;
+    --info: #fafafa;
+    --violet: #fafafa;
+    --on-danger: #0a0a0a;
+    --focus: #fafafa;
+    --shadow-lg: 0 0 0 1px var(--border-strong), 0 16px 40px -24px rgb(0 0 0 / 0.8);
+  }
+}
+
+html,
+body {
+  font-size: 14px;
+  letter-spacing: -0.005em;
+}
+
+/* ---- Layout: no floating sheets, columns divided by hairlines ---------------------- */
+
+.app {
+  padding: 0;
+}
+.sidebar {
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border);
+  padding: 0.75rem 0.75rem 0.5rem;
+}
+.main,
+.detail {
+  border-radius: 0;
+  box-shadow: none;
+}
+.detail {
+  margin-left: 0;
+  border-left: 1px solid var(--border);
+}
+
+/* ---- Type ---------------------------------------------------------------------------- */
+
+h1 {
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+h2 {
+  font-size: 0.72rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border);
+}
+h2 .count,
+.chip-ref,
+.day-date,
+.day-count,
+.nav-count,
+.count-badge,
+kbd {
+  font-family: var(--mono);
+  font-feature-settings: "zero" 0;
+}
+.brand {
+  font-family: var(--font);
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: -0.03em;
+}
+.logo-mark {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* ---- Controls -------------------------------------------------------------------------- */
+
+.btn {
+  border-radius: var(--radius-small);
+  box-shadow: none;
+}
+.btn:active {
+  transform: none;
+}
+.btn-primary {
+  box-shadow: none;
+  font-weight: 500;
+  border-color: var(--accent-solid);
+}
+.btn-primary:hover {
+  border-color: var(--accent-solid-hover);
+}
+.btn-primary kbd {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--accent-text) 35%, transparent);
+}
+.btn-soft {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-weight: 500;
+}
+kbd {
+  border-radius: 3px;
+  box-shadow: none;
+}
+.search-button {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+}
+.search-button:hover {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+/* ---- Navigation: active item is a thin bar, not a lifted card ------------------------- */
+
+.nav-item {
+  border-radius: var(--radius-xs);
+  font-weight: 450;
+  padding-block: 0.36rem;
+}
+.nav-item:hover {
+  background: var(--surface-2);
+}
+.nav-item.active {
+  background: var(--surface-3);
+  box-shadow: none;
+  font-weight: 550;
+}
+.nav-item.active .icon {
+  color: var(--text);
+}
+.nav-count.hot,
+.tab-count {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--text);
+  line-height: calc(1.3rem - 2px);
+  font-weight: 500;
+}
+
+/* ---- Tasks: rows divided by lines, square checks ---------------------------------------- */
+
+.task-list > li + li,
+.task-row + .task-row {
+  border-top: 1px solid var(--border);
+}
+.check {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+}
+.check-small {
+  width: 15px;
+  height: 15px;
+}
+.check:hover {
+  border-color: var(--text);
+  color: var(--muted);
+  box-shadow: none;
+}
+.check[data-status="in_progress"],
+.check[data-status="feedback"],
+.check[data-status="review"] {
+  border-color: var(--text);
+  background: linear-gradient(to top, var(--text) 50%, var(--surface) 50%);
+  box-shadow: inset 0 0 0 2px var(--surface);
+}
+.check[data-status="review"] {
+  background: linear-gradient(to top, var(--text) 75%, var(--surface) 75%);
+}
+.check[data-status="blocked"] {
+  border-color: var(--text);
+}
+.check.done {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+  animation: none;
+}
+
+/* ---- Chips: outline, never filled ------------------------------------------------------- */
+
+.chip {
+  border-radius: var(--radius-xs);
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-weight: 450;
+  height: 1.3rem;
+}
+.chip-muted,
+.chip-ref {
+  border-color: transparent;
+}
+.chip-danger,
+.chip-type-bug {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+}
+.chip-accent,
+.chip-phoenix,
+.chip-recurring,
+.chip-status-in_progress,
+.chip-status-feedback,
+.chip-status-review,
+.chip-status-blocked,
+.chip-type-feature,
+.chip-warning {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.chip-burning {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+  animation: none;
+}
+.chip-button {
+  border-radius: var(--radius-small);
+  box-shadow: none;
+}
+.chip-filter[aria-pressed="true"] {
+  border-radius: var(--radius-small);
+}
+.count-badge {
+  background: transparent;
+  border: 1px solid var(--border);
+}
+
+/* ---- Today ------------------------------------------------------------------------------ */
+
+.day-strip {
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.day-strip > li + li .day-cell {
+  border-left: 1px solid var(--border);
+}
+.day-cell,
+.day-empty {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.day-cell:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.day-count {
+  font-weight: 400;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+.day-cell::after {
+  height: 2px;
+  border-radius: 0;
+}
+.week-mirror {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.commitments-count,
+.commitments-hint {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+
+/* ---- Running flame: inverted, no glow ------------------------------------------------- */
+
+.flame-item.burning,
+.flame-strip.burning {
+  animation: none;
+  box-shadow: none;
+}
+.balance-weight-brand {
+  background: var(--text);
+}
+
+/* ---- Overlays: a line and a faint drop, no blur --------------------------------------- */
+
+.modal,
+.context-menu,
+.palette,
+.toast {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: var(--radius);
+}
+
+/* ---- Focus: a black frame instead of the glow ---------------------------------------- */
+
+.focus {
+  background: var(--surface);
+  border: 1px solid var(--text);
+  box-shadow: none;
+}
+.focus.focus-quiet {
+  border: 1px dashed var(--border-strong);
+}
+.focus.focus-burning {
+  border: 1px solid var(--text);
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--text);
+}
+.focus.drop-active {
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+.focus-head h2 {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.day-count {
+  font-family: var(--font);
+}
+.chip.chip-danger,
+.chip.chip-type-bug {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+  background: transparent;
+}
+
+/* ---- Phone: a flat bar along the bottom edge, a square action ----------------------- */
+
+@media (max-width: 900px) {
+  .tabbar {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 0;
+    background: var(--bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    border-top: 1px solid var(--border);
+  }
+  .tabbar button,
+  .tabbar a {
+    border-radius: var(--radius-small);
+  }
+  .fab {
+    border-radius: var(--radius);
+    background: var(--accent-solid);
+    box-shadow: none;
+    bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 0.85rem);
+  }
+}
