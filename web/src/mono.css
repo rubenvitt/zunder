@@ -784,9 +784,10 @@ kbd {
     opacity: 0.35;
   }
 }
-/* Lists arrive row by row (the first eight), new rows slide in the same way. */
+/* Lists arrive row by row (the first eight), new rows fade in the same way. Opacity only:
+   a row that moved while arriving would shift under the pointer of an early click. */
 .task-row {
-  animation: mono-in-y var(--medium) var(--ease) both;
+  animation: mono-fade var(--medium) var(--ease) both;
 }
 .task-row:nth-child(2) {
   animation-delay: 18ms;
