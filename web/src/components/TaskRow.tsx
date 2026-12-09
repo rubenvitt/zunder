@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
 import { isClosed, isClaimActive, isDevLocation, isFlameRunning } from "../sync/derived";
 import { needsDecision } from "../sync/defer";
+import { haptic } from "../platform/haptics";
 import type { Task } from "../sync/types";
 import { deferralsLabel, describeRecurrence, FOR_WHOM_HINTS, FOR_WHOM_LABELS, locationLabel, PHOENIX_LABELS, STATUS_LABELS, TYPE_LABELS, waitingLabel, WEIGHT_HINTS, WEIGHT_LABELS } from "../labels";
 import { data, now, taskIndex } from "../state/store";
@@ -186,7 +187,10 @@ export function TaskRow(props: TaskRowProps) {
     }
     if (swiping) {
       const allowed = (deltaX > 0 && props.swipe?.right) || (deltaX < 0 && props.swipe?.left);
-      setDx(allowed ? deltaX : 0);
+      const next = allowed ? deltaX : 0;
+      // One tick each time the row crosses the point where letting go acts.
+      if (Math.abs(next) > SWIPE_THRESHOLD !== Math.abs(dx()) > SWIPE_THRESHOLD) haptic("tick");
+      setDx(next);
     }
   };
   const onPointerUp = () => {

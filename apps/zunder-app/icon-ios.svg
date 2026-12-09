@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <!-- Zunder app icon for iOS: full bleed, no transparency (iOS applies its own mask). Mono artwork. -->
   <rect width="1024" height="1024" fill="#0a0a0a"/>
-  <g transform="scale(16)">
-    <path fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round" d="M33 11c2 9 13 14 13 27a14 14 0 0 1-28 0c0-7 3.5-11.5 7.5-14.5.3 5 2.3 7.6 5 8.6C29 23.5 30 16.5 33 11Z"/>
+  <g transform="scale(16) translate(-6.4 -6.4) scale(1.2)">
+    <path fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round" d="M33 11c2 9 13 14 13 27a14 14 0 0 1-28 0c0-7 3.5-11.5 7.5-14.5.3 5 2.3 7.6 5 8.6C29 23.5 30 16.5 33 11Z"/>
   </g>
 </svg>

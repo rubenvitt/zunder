@@ -753,9 +753,177 @@ kbd {
   }
 }
 
+/* ---- Mini animations: small, quick, each one answers an action ------------------------- */
+
+/* Ticking off: the box fills, then the tick is drawn from left to right. */
+.check.done .icon {
+  animation: mono-draw 220ms var(--ease) 40ms both;
+}
+@keyframes mono-draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+/* While a ticked row waits to leave: struck through, then it fades. */
+.task-row.completing .task-title {
+  color: var(--muted);
+  background-size: 100% 1px;
+}
+.task-row.completing .task-row-inner,
+.card.completing {
+  animation: mono-leave 320ms var(--ease) forwards;
+}
+@keyframes mono-leave {
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+/* Lists arrive row by row (the first eight), new rows fade in the same way. Opacity only:
+   a row that moved while arriving would shift under the pointer of an early click. */
+.task-row {
+  animation: mono-fade var(--medium) var(--ease) both;
+}
+.task-row:nth-child(2) {
+  animation-delay: 18ms;
+}
+.task-row:nth-child(3) {
+  animation-delay: 36ms;
+}
+.task-row:nth-child(4) {
+  animation-delay: 54ms;
+}
+.task-row:nth-child(5) {
+  animation-delay: 72ms;
+}
+.task-row:nth-child(6) {
+  animation-delay: 90ms;
+}
+.task-row:nth-child(7) {
+  animation-delay: 108ms;
+}
+.task-row:nth-child(n + 8) {
+  animation-delay: 126ms;
+}
+.view {
+  animation: mono-fade var(--medium) var(--ease);
+}
+/* Row actions slide in from the edge, the selection bar grows in. */
+.row-actions {
+  transform: translateX(4px);
+  transition:
+    opacity var(--fast) var(--ease),
+    transform var(--medium) var(--ease);
+}
+.task-row:hover .row-actions,
+.task-row.selected .row-actions,
+.task-row:focus-within .row-actions {
+  transform: none;
+}
+/* Always shown on phones and touch screens: no slide. */
+@media (max-width: 900px), (hover: none) {
+  .row-actions {
+    transform: none;
+  }
+}
+.task-row-inner {
+  transition:
+    transform var(--medium) var(--ease),
+    background var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease);
+}
+/* Submenu arrows and disclosure chevrons lean the way they lead. */
+.context-menu-item .icon:last-child {
+  transition: transform var(--fast) var(--ease);
+}
+.context-menu-item:hover .icon:last-child,
+.context-menu-item:focus-visible .icon:last-child {
+  transform: translateX(2px);
+}
+/* A toast shows how long it stays: a hairline runs out along its bottom edge. */
+.toast {
+  position: relative;
+  overflow: hidden;
+}
+.toast::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.3;
+  transform-origin: left;
+  animation: mono-run-out var(--toast-ms, 4s) linear forwards;
+}
+@keyframes mono-run-out {
+  to {
+    transform: scaleX(0);
+  }
+}
+/* Meters fill up when they appear. */
+.day-cell::after {
+  transform-origin: left;
+  animation: mono-grow 420ms var(--ease) 80ms both;
+}
+.progress-fill {
+  transition: width 240ms var(--ease);
+}
+@keyframes mono-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+/* A running flame breathes, slowly and only its symbol: the one thing that is alive. */
+.chip-burning .icon,
+.flame-button.burning .icon {
+  animation: mono-breathe 2.4s ease-in-out infinite;
+}
+@keyframes mono-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+/* Phone: the chosen tab's symbol hops up a pixel, the plus turns a quarter when pressed. */
+@media (max-width: 900px) {
+  .tab.active .icon {
+    animation: mono-hop 220ms var(--ease);
+  }
+  .fab .icon {
+    transition: transform var(--medium) var(--ease);
+  }
+  .fab:active .icon {
+    transform: rotate(90deg);
+  }
+}
+@keyframes mono-hop {
+  40% {
+    transform: translateY(-2px);
+  }
+}
+
 /* ---- Less motion: nothing moves, colours still change ---------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
+  .check.done .icon,
+  .task-row,
+  .task-row.completing .task-row-inner,
+  .card.completing,
+  .view,
+  .row-actions,
+  .toast::after,
+  .day-cell::after,
+  .progress-fill,
+  .chip-burning .icon,
+  .flame-button.burning .icon,
+  .tab.active .icon,
+  .fab .icon,
   .detail,
   .modal,
   .toast,

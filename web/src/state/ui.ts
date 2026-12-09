@@ -17,6 +17,8 @@ export interface Toast {
   kind: ToastKind;
   message: string;
   actions?: ToastAction[];
+  /** How long it stays: the toast draws this as a line running out. */
+  durationMs: number;
 }
 
 const [toasts, setToasts] = createSignal<Toast[]>([]);
@@ -26,7 +28,7 @@ export { toasts };
 
 export function toast(message: string, kind: ToastKind = "info", durationMs = kind === "error" ? 7000 : 4000): void {
   const id = ++toastSeq;
-  setToasts((list) => [...list.slice(-3), { id, kind, message }]);
+  setToasts((list) => [...list.slice(-3), { id, kind, message, durationMs }]);
   setTimeout(() => dismissToast(id), durationMs);
 }
 
@@ -36,7 +38,7 @@ export function toast(message: string, kind: ToastKind = "info", durationMs = ki
  */
 export function askToast(message: string, actions: ToastAction[], durationMs = 10_000): void {
   const id = ++toastSeq;
-  setToasts((list) => [...list.slice(-3), { id, kind: "info", message, actions }]);
+  setToasts((list) => [...list.slice(-3), { id, kind: "info", message, actions, durationMs }]);
   setTimeout(() => dismissToast(id), durationMs);
 }
 

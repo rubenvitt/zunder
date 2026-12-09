@@ -6,6 +6,7 @@ import { askEntries } from "../sync/feedback";
 import { compareHlc } from "../sync/hlc";
 import type { Task, TaskStatus } from "../sync/types";
 import { boardStatuses, STATUS_LABELS } from "../labels";
+import { haptic } from "../platform/haptics";
 import { placeTask, setStatus, shorten } from "../state/actions";
 import { data, now, taskIndex } from "../state/store";
 import { detailId, registerList, selectedId, setActiveBoard, setDetailId, setSelectedId, toast } from "../state/ui";
@@ -151,7 +152,9 @@ export function Board(props: BoardProps) {
                 const target = dropTarget();
                 setDropTarget(null);
                 setDragId(null);
-                if (id) move(id, status, target?.status === status ? target.index : column(status).length);
+                if (!id) return;
+                haptic("tick");
+                move(id, status, target?.status === status ? target.index : column(status).length);
               }}
             >
               <header class="board-column-head">

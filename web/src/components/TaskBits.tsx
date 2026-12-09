@@ -9,19 +9,40 @@ import { STATUS_LABELS } from "../labels";
 import { toggleDone } from "../state/actions";
 import { data, now, taskIndex } from "../state/store";
 import { copyTaskId, setDetailId, setSelectedId } from "../state/ui";
+import { haptic } from "../platform/haptics";
 import { Icon } from "./Icon";
 
+/** How long a ticked row stays to show the tick and the strike before it leaves its list. */
+const COMPLETE_MS = 320;
+
 export function CheckButton(props: { task: Task; small?: boolean }) {
+  const [completing, setCompleting] = createSignal(false);
   return (
     <button
       type="button"
       class="check"
-      classList={{ "check-small": !!props.small, done: props.task.status === "done", dropped: props.task.status === "dropped" }}
+      classList={{ "check-small": !!props.small, done: props.task.status === "done" || completing(), dropped: props.task.status === "dropped" }}
       data-status={props.task.status}
       aria-label={props.task.status === "done" ? "Als offen markieren" : "Erledigt"}
       onClick={(e) => {
         e.stopPropagation();
-        toggleDone(props.task.id);
+        if (completing()) return;
+        const id = props.task.id;
+        // Ticking off: the box fills and the title is struck through first, then the task
+        // is done (and leaves lists that hide done tasks). Without motion it is done at once.
+        if (props.task.status === "done" || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          toggleDone(id);
+          return;
+        }
+        const row = e.currentTarget.closest(".task-row, .card");
+        haptic("success");
+        setCompleting(true);
+        row?.classList.add("completing");
+        setTimeout(() => {
+          setCompleting(false);
+          row?.classList.remove("completing");
+          toggleDone(id, false);
+        }, COMPLETE_MS);
       }}
     >
       <Icon name="check" size={props.small ? 12 : 14} />

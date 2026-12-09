@@ -1,4 +1,5 @@
 import { createSignal, createUniqueId, For, Show } from "solid-js";
+import { haptic } from "../platform/haptics";
 import { deferralsLabel, describeRecurrence } from "../labels";
 import { cutAnew, dropTask, dropInstance, endSeries, handBack, handBackAlternative, letRest, writeDeferral } from "../state/actions";
 import { data, now, taskIndex } from "../state/store";
@@ -26,7 +27,7 @@ export function Toasts() {
     <div class="toasts" role="status" aria-live="polite">
       <For each={toasts()}>
         {(t) => (
-          <div class={`toast toast-${t.kind}`} classList={{ "toast-ask": !!t.actions?.length }} data-kind={t.kind}>
+          <div class={`toast toast-${t.kind}`} classList={{ "toast-ask": !!t.actions?.length }} data-kind={t.kind} style={{ "--toast-ms": `${t.durationMs}ms` }}>
             <span>{t.message}</span>
             <Show when={t.actions?.length}>
               <div class="toast-actions">
@@ -36,6 +37,7 @@ export function Toasts() {
                       class="btn btn-small toast-action"
                       onClick={() => {
                         dismissToast(t.id);
+                        haptic("tick");
                         action.run();
                       }}
                     >
