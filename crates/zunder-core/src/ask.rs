@@ -32,6 +32,10 @@ pub const MAX_ASK_NOTES: usize = 6;
 pub const MAX_ASK_NOTE_CHARS: usize = 300;
 /// Free text of an answer (`other`, notes).
 pub const MAX_ANSWER_CHARS: usize = 2000;
+/// Attachments (screenshots, mockups) shown with one question.
+pub const MAX_QUESTION_ATTACHMENTS: usize = 3;
+/// Attachments of one `ask` in all (questions and options together).
+pub const MAX_ASK_ATTACHMENTS: usize = 8;
 
 /// Kind of a structured question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -50,6 +54,9 @@ pub struct AskOption {
     pub label: String,
     #[serde(default)]
     pub description: Option<String>,
+    /// ID of an attachment (screenshot or mockup) that shows this option.
+    #[serde(default)]
+    pub attachment: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +71,10 @@ pub struct AskQuestion {
     pub recommended: Option<usize>,
     #[serde(default)]
     pub multi: bool,
+    /// IDs of attachments (screenshots or mockups) shown with the question.
+    /// The server keeps their bytes only until the question is answered.
+    #[serde(default)]
+    pub attachments: Vec<String>,
 }
 
 /// The draft of an approval: `markdown` and/or an http(s) `url`.
@@ -177,6 +188,18 @@ pub fn validate_ask(v: &Value) -> Result<(), String> {
     for q in &ask.questions {
         validate_question(q)?;
     }
+    let attachments = attachment_ids(&ask);
+    if attachments.len() > MAX_ASK_ATTACHMENTS {
+        return Err(format!(
+            "„ask“: höchstens {MAX_ASK_ATTACHMENTS} Anhänge je Rückfrage."
+        ));
+    }
+    let mut seen = HashSet::new();
+    for id in &attachments {
+        if !seen.insert(*id) {
+            return Err(format!("„ask“: der Anhang „{id}“ kommt doppelt vor."));
+        }
+    }
     match (&ask.document, ask.kind) {
         (None, AskKind::Approval) => {
             return Err("„ask“: eine Freigabe braucht ein „document“.".into())
@@ -199,6 +222,27 @@ pub fn validate_ask(v: &Value) -> Result<(), String> {
     for n in &ask.notes {
         non_blank("„ask“: ein Hinweis", n)?;
         too_long("„ask“: ein Hinweis", MAX_ASK_NOTE_CHARS, n)?;
+    }
+    Ok(())
+}
+
+/// The attachment IDs of an ask in order: per question its own, then those
+/// of its options.
+pub fn attachment_ids(ask: &Ask) -> Vec<&str> {
+    ask.questions
+        .iter()
+        .flat_map(|q| {
+            q.attachments
+                .iter()
+                .map(String::as_str)
+                .chain(q.options.iter().filter_map(|o| o.attachment.as_deref()))
+        })
+        .collect()
+}
+
+fn attachment_id(id: &str) -> Result<(), String> {
+    if Id::parse(id).is_none() {
+        return Err("„ask“: ein Anhang muss eine Anhang-ID sein (aus upload_attachment).".into());
     }
     Ok(())
 }
@@ -226,6 +270,19 @@ fn validate_question(q: &AskQuestion) -> Result<(), String> {
         }
         if let Some(d) = &o.description {
             too_long("„ask“: eine Beschreibung", MAX_ASK_DESCRIPTION_CHARS, d)?;
+        }
+    }
+    if q.attachments.len() > MAX_QUESTION_ATTACHMENTS {
+        return Err(format!(
+            "„ask“: höchstens {MAX_QUESTION_ATTACHMENTS} Anhänge je Frage."
+        ));
+    }
+    for id in &q.attachments {
+        attachment_id(id)?;
+    }
+    for o in &q.options {
+        if let Some(id) = &o.attachment {
+            attachment_id(id)?;
         }
     }
     if q.recommended.is_some_and(|i| i >= q.options.len()) {
@@ -523,6 +580,53 @@ mod tests {
         );
         ok(asks(qk("recommended", json!(1))));
         rej(asks(qk("recommended", json!(2))), "„recommended“");
+    }
+
+    const A1: &str = "a77ach00000000000000000a";
+    const A2: &str = "a77ach00000000000000000b";
+
+    #[test]
+    fn attachments() {
+        ok(asks(qk("attachments", json!([A1]))));
+        ok(asks(qk("attachments", json!([]))));
+        ok(asks(
+            json!({"question": "F?", "options": [{"label": "A", "attachment": A1}, {"label": "B", "attachment": null}]}),
+        ));
+        ok(asks(
+            json!({"question": "F?", "attachments": [A1], "options": [{"label": "A", "attachment": A2}, {"label": "B"}]}),
+        ));
+        rej(asks(qk("attachments", json!(null))), FORM);
+        rej(asks(qk("attachments", json!("x"))), FORM);
+        rej(asks(qk("attachments", json!(["nope"]))), "Anhang-ID");
+        rej(
+            asks(
+                json!({"question": "F?", "options": [{"label": "A", "attachment": "../x"}, {"label": "B"}]}),
+            ),
+            "Anhang-ID",
+        );
+        rej(
+            asks(qk("attachments", json!([A1, A2, A1, A2]))),
+            "höchstens 3 Anhänge je Frage",
+        );
+        rej(asks(qk("attachments", json!([A1, A1]))), "doppelt");
+        rej(
+            json!({"questions": [qk("attachments", json!([A1])), qk("attachments", json!([A1]))]}),
+            "doppelt",
+        );
+        let ids: Vec<String> = (0..9)
+            .map(|i| format!("a77ach0000000000000000{i:02}"))
+            .collect();
+        let q3 = |n: usize| qk("attachments", json!(ids[n * 3..(n * 3 + 3).min(9)]));
+        ok(json!({"questions": [q3(0), q3(1), qk("attachments", json!(ids[6..8]))]}));
+        rej(
+            json!({"questions": [q3(0), q3(1), q3(2)]}),
+            "höchstens 8 Anhänge je Rückfrage",
+        );
+        let ask: Ask = serde_json::from_value(json!({"questions": [
+            {"question": "F?", "attachments": [A1], "options": [{"label": "A", "attachment": A2}, {"label": "B"}]}
+        ]}))
+        .unwrap();
+        assert_eq!(attachment_ids(&ask), vec![A1, A2]);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 // and the shared vector 70-kommentar-ask.json. Every rejection names the rule that fired.
 
 import { describe, expect, it } from "vitest";
-import { parseAnswers, parseAsk, validateAnswers, validateAsk } from "../src/sync/ask";
+import { attachmentIds, parseAnswers, parseAsk, validateAnswers, validateAsk } from "../src/sync/ask";
 import type { JsonValue } from "../src/sync/types";
 
 type Obj = { [k: string]: JsonValue };
@@ -120,6 +120,28 @@ describe("ask", () => {
     rej(asks(q({ recommended: 2 })), "„recommended“");
   });
 
+  it("checks attachments like the core", () => {
+    const A1 = "a77ach00000000000000000a";
+    const A2 = "a77ach00000000000000000b";
+    ok(asks(q({ attachments: [A1] })));
+    ok(asks(q({ attachments: [] })));
+    ok(asks({ question: "F?", options: [{ label: "A", attachment: A1 }, { label: "B", attachment: null }] }));
+    ok(asks({ question: "F?", attachments: [A1], options: [{ label: "A", attachment: A2 }, { label: "B" }] }));
+    rej(asks(q({ attachments: null })), FORM);
+    rej(asks(q({ attachments: "x" })), FORM);
+    rej(asks(q({ attachments: ["nope"] })), "Anhang-ID");
+    rej(asks({ question: "F?", options: [{ label: "A", attachment: "../x" }, { label: "B" }] }), "Anhang-ID");
+    rej(asks(q({ attachments: [A1, A2, A1, A2] })), "höchstens 3 Anhänge je Frage");
+    rej(asks(q({ attachments: [A1, A1] })), "doppelt");
+    rej({ questions: [q({ attachments: [A1] }), q({ attachments: [A1] })] }, "doppelt");
+    const ids = Array.from({ length: 9 }, (_, i) => `a77ach0000000000000000${String(i).padStart(2, "0")}`);
+    const q3 = (n: number) => q({ attachments: ids.slice(n * 3, n * 3 + 3) });
+    ok({ questions: [q3(0), q3(1), q({ attachments: ids.slice(6, 8) })] });
+    rej({ questions: [q3(0), q3(1), q3(2)] }, "höchstens 8 Anhänge je Rückfrage");
+    const parsed = parseAsk({ questions: [{ question: "F?", attachments: [A1], options: [{ label: "A", attachment: A2 }, { label: "B" }] }] });
+    expect(parsed && attachmentIds(parsed)).toEqual([A1, A2]);
+  });
+
   it("checks the rules of an approval", () => {
     rej({ kind: "approval", decisions: [] }, "braucht ein „document“");
     rej(approval("document", { title: "T" }), "„markdown“ oder „url“");
@@ -131,8 +153,8 @@ describe("ask", () => {
   it("parses a stored ask with defaults and null for anything malformed", () => {
     const ask = parseAsk({ questions: [q()] });
     expect(ask?.kind).toBe("questions");
-    expect(ask?.questions[0]).toMatchObject({ header: null, recommended: null, multi: false });
-    expect(ask?.questions[0]?.options[0]).toEqual({ label: "Option 0", description: null });
+    expect(ask?.questions[0]).toMatchObject({ header: null, recommended: null, multi: false, attachments: [] });
+    expect(ask?.questions[0]?.options[0]).toEqual({ label: "Option 0", description: null, attachment: null });
     expect(parseAsk({ questions: [] })).toBeNull();
     expect(parseAsk({ kind: null, questions: [q()] })).toBeNull();
     expect(parseAsk(undefined)).toBeNull();

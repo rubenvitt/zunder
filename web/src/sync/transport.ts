@@ -147,6 +147,11 @@ export interface ApiClient {
    * itself, the app fetches the bytes through IPC and hands out a blob URL.
    */
   fileSrc(url: string): Promise<string>;
+  /**
+   * An attachment of a question (screenshot or mockup) with its media type; 404 once the
+   * question was answered (the server deletes it then), offline a NetworkError.
+   */
+  askAttachment(id: string): Promise<Blob>;
   logout(): Promise<void>;
 }
 
@@ -170,7 +175,7 @@ export class HttpTransport implements SyncTransport, ApiClient {
     return body === undefined ? this.send(method, path) : this.send(method, path, { type: "application/json", body: JSON.stringify(body) });
   }
 
-  private async send<T>(method: string, path: string, content?: { type: string; body: BodyInit }): Promise<T> {
+  private async send<T>(method: string, path: string, content?: { type: string; body: BodyInit }, blob = false): Promise<T> {
     let response: Response;
     try {
       response = await this.fetchFn(this.baseUrl + path, {
@@ -197,6 +202,7 @@ export class HttpTransport implements SyncTransport, ApiClient {
       }
       throw new HttpError(response.status, code, message);
     }
+    if (blob) return (await response.blob()) as T;
     if (response.status === 204) return undefined as T;
     const text = await response.text();
     return (text ? JSON.parse(text) : undefined) as T;
@@ -389,6 +395,10 @@ export class HttpTransport implements SyncTransport, ApiClient {
   uploadFile(data: Blob): Promise<UploadedFile> {
     // The server tells the type from the bytes; the header only describes the body.
     return this.send("POST", "/api/files", { type: data.type || "application/octet-stream", body: data });
+  }
+
+  askAttachment(id: string): Promise<Blob> {
+    return this.send("GET", `/api/ask-attachments/${encodeURIComponent(id)}`, undefined, true);
   }
 
   fileSrc(url: string): Promise<string> {

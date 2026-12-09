@@ -10,11 +10,15 @@
 
 use std::time::Duration;
 
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{DefaultBodyLimit, Path};
 use axum::extract::{Request, State};
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, put};
 use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use serde_json::json;
@@ -23,16 +27,50 @@ use tokio::sync::broadcast::error::RecvError;
 use super::extract::ApiQuery;
 use crate::answer::{answer_of, AnswerGrant, AnswerState, MAX_WAIT_SECS};
 use crate::app::App;
+use crate::ask_attachments::MAX_IMAGE_BYTES;
 use crate::auth::middleware::bearer_token;
 use crate::error::{AppError, AppResult};
 
 /// The `/ask` routes.
 pub fn routes(app: App) -> Router<App> {
-    let ask = Router::new()
+    let wait = Router::new()
         .route("/v1/answer", get(answer))
-        .route_layer(middleware::from_fn_with_state(app, require_answer_token))
-        .fallback(not_found);
+        .route_layer(middleware::from_fn_with_state(app, require_answer_token));
+    // One-time upload tokens (`zu_…`) are checked by the handler itself.
+    let upload = Router::new().route(
+        "/v1/attachments/{id}",
+        put(upload_attachment).layer(DefaultBodyLimit::max(MAX_IMAGE_BYTES)),
+    );
+    let ask = wait.merge(upload).fallback(not_found);
     Router::new().nest("/ask", ask)
+}
+
+/// `PUT /ask/v1/attachments/{id}`: the bytes of an attachment, sent once
+/// with its upload token ([`crate::ask_attachments`]).
+async fn upload_attachment(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> AppResult<Json<serde_json::Value>> {
+    let token = match bearer_token(&headers) {
+        Ok(Some(token)) => token.to_owned(),
+        Ok(None) | Err(_) => return Err(AppError::Unauthorized),
+    };
+    let bytes = body.map_err(|rejection| {
+        if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            AppError::PayloadTooLarge(format!(
+                "Der Anhang ist zu groß (Bilder höchstens {} MB).",
+                MAX_IMAGE_BYTES / (1024 * 1024)
+            ))
+        } else {
+            AppError::bad_request(rejection.body_text())
+        }
+    })?;
+    Ok(Json(
+        app.upload_ask_attachment(&token, id, bytes.to_vec())
+            .await?,
+    ))
 }
 
 /// The wait of one request in seconds: `1..=MAX_WAIT_SECS`, default the

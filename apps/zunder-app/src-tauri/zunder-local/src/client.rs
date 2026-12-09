@@ -126,6 +126,27 @@ impl HttpClient {
     }
 }
 
+/// Attachments of structured questions (screenshots, mockups): the webview
+/// may not load them from the server itself.
+impl HttpClient {
+    /// `GET /api/ask-attachments/{id}`: the attachment's bytes. An ID that is
+    /// not a canonical ID never reaches the server.
+    pub async fn ask_attachment(&self, id: &str) -> Result<Vec<u8>> {
+        if zunder_core::ids::Id::parse(id).is_none() {
+            return Err(Error::Server {
+                status: 404,
+                code: "not_found".into(),
+                message: "Anhang nicht gefunden".into(),
+            });
+        }
+        self.send_raw(
+            self.http
+                .get(self.url(&format!("api/ask-attachments/{id}"))?),
+        )
+        .await
+    }
+}
+
 /// Start or stop a task's flame (`POST /api/tasks/{id}/flame/start|stop`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlameAction {
@@ -459,6 +480,22 @@ mod tests {
 
         // Anything else never reaches the server.
         let err = client.file("../tokens").await.unwrap_err();
+        assert!(matches!(err, Error::Server { status: 404, .. }), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn ask_attachments_download_with_the_token() {
+        let id = "a77ach00000000000000000a";
+        let (url, seen) = canned(vec![(200, "<p>Mockup</p>")]);
+        let client = client(&url);
+        assert_eq!(client.ask_attachment(id).await.unwrap(), b"<p>Mockup</p>");
+        let request = seen.recv().unwrap();
+        assert_eq!(
+            request.request_line,
+            format!("GET /zunder/api/ask-attachments/{id} HTTP/1.1")
+        );
+        assert_eq!(request.authorization.as_deref(), Some("Bearer zt_secret"));
+        let err = client.ask_attachment("../tokens").await.unwrap_err();
         assert!(matches!(err, Error::Server { status: 404, .. }), "{err:?}");
     }
 

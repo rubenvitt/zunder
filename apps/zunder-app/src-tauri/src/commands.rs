@@ -213,6 +213,17 @@ pub async fn file_get(
     Ok(tauri::ipc::Response::new(client.file(&id).await?))
 }
 
+/// `GET /api/ask-attachments/{id}` with the stored token: a screenshot or
+/// mockup of a question as raw IPC answer; gone (`404`) once it is answered.
+#[tauri::command]
+pub async fn ask_attachment_get(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<tauri::ipc::Response, Error> {
+    let client = state.syncer.client(&state.store)?;
+    Ok(tauri::ipc::Response::new(client.ask_attachment(&id).await?))
+}
+
 /// `GET /api/goal-hours` with the stored token: Timing hours per goal.
 #[tauri::command]
 pub async fn goal_hours(

@@ -81,7 +81,10 @@ es greifbare Optionen gibt: update_task (oder create_task) mit status: feedback 
 Fragen mit je 2–6 Optionen, optional eine empfohlen) und optional context (Begründung, Markdown); der Server \
 schreibt den Frage-Kommentar selbst, ask_summary ist dann optional. Entwürfe zur Freigabe immer mit \
 approval und dem Entwurf als document.markdown, nie nur ein lokaler Pfad; eigene Entscheidungen \
-einzeln als decisions, reine Hinweise als notes. Ohne Struktur stellt der Agent die Frage vorher als \
+einzeln als decisions, reine Hinweise als notes. Nur wenn ein Bild die Antwort deutlich leichter \
+macht (UI-Varianten, sichtbarer Fehler), optional Screenshots oder klickbare Mockups anhängen: \
+upload_attachment, dann attachments an der Frage bzw. attachment an einer Option; sparsam, Zunder \
+löscht sie nach der Antwort. Ohne Struktur stellt der Agent die Frage vorher als \
 Kommentar, und der Wechsel nach feedback braucht ask_summary (Kurzfassung, eine Zeile, höchstens \
 120 Zeichen), sonst lehnt der Server mit ask_summary_missing ab; bei claim_task gibt der Agent \
 session_url an, den Link zu seinem Chat; \

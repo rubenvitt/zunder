@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use serde_json::{json, Map, Value};
 use time::Date;
 use uuid::Uuid;
-use zunder_core::ask::{validate_ask, Ask};
+use zunder_core::ask::{attachment_ids, validate_ask, Ask};
 use zunder_core::balance;
 use zunder_core::defer::{self, DeferTarget, FREE_DEFERRALS};
 use zunder_core::hlc::system_time_ms;
@@ -178,6 +178,7 @@ async fn dispatch(
         "get_task" => get_task(app, args),
         "create_task" => create_task(app, source, user_id, args).await,
         "update_task" => update_task(app, source, user_id, args).await,
+        "upload_attachment" => upload_attachment(app, user_id, args).await,
         "defer_task" => defer_task(app, source, args).await,
         "move_task" => move_task(app, source, args).await,
         "delete_task" => delete_task(app, source, args).await,
@@ -922,11 +923,20 @@ async fn create_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
                 require_ask_summary(&fields)?;
             }
             let id = zunder_core::ids::new_id();
-            let record = |conn: &Connection| match &client_ref {
-                Some(key) => db::insert_task_client_ref(conn, owner, key, id, now_ms()),
-                None => Ok(()),
+            let binding = match &question {
+                Some(q) => q.attachment_binding(locked.conn(), user_id)?,
+                None => None,
             };
-            let extra: Option<db::ExtraWrite<'_>> = keyed.then_some(&record);
+            let record = |conn: &Connection| {
+                if let Some(key) = &client_ref {
+                    db::insert_task_client_ref(conn, owner, key, id, now_ms())?;
+                }
+                if let Some(bind) = &binding {
+                    bind(conn)?;
+                }
+                Ok(())
+            };
+            let extra: Option<db::ExtraWrite<'_>> = (keyed || binding.is_some()).then_some(&record);
             locked.commit_atomic(
                 &source,
                 move |state, batch| {
@@ -1095,6 +1105,15 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
     let closes = status_given(&fields).is_some_and(TaskStatus::is_closed);
     let ((id, next_task, asks), warnings) = app
         .locked(move |locked| {
+            let binding = match &question {
+                Some(q) => q.attachment_binding(locked.conn(), user_id)?,
+                None => None,
+            };
+            let bind = |conn: &Connection| match &binding {
+                Some(bind) => bind(conn),
+                None => Ok(()),
+            };
+            let extra: Option<db::ExtraWrite<'_>> = binding.is_some().then_some(&bind);
             let ((id, watched, asks), warnings) = locked.commit_atomic(
                 &source,
                 move |state, batch| {
@@ -1130,7 +1149,7 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
                     }
                     Ok((id, watched, asks))
                 },
-                None,
+                extra,
             )?;
             // The follow-up rules ran within the commit, under the same lock.
             let now = system_time_ms();
@@ -1317,6 +1336,56 @@ fn refuse_invalid_recurrence(
     })
 }
 
+/// Creates an attachment for a structured question (screenshot or mockup):
+/// inline from `html`/`data_base64`, otherwise with an upload command.
+async fn upload_attachment(app: &App, user_id: Uuid, args: &Args) -> AppResult<Value> {
+    use crate::ask_attachments::{AttachmentKind, MAX_INLINE_IMAGE_BYTES};
+    let kind = args
+        .str("kind")?
+        .and_then(AttachmentKind::parse)
+        .ok_or_else(|| invalid("„kind“ muss image oder mockup sein."))?;
+    let html = args.str("html")?;
+    let data = args.str("data_base64")?;
+    let content = match (kind, html, data) {
+        (_, Some(_), Some(_)) => {
+            return Err(invalid(
+                "Entweder html oder data_base64 angeben, nicht beides.",
+            ))
+        }
+        (AttachmentKind::Mockup, Some(html), None) => Some(html.as_bytes().to_vec()),
+        (AttachmentKind::Image, Some(_), None) => {
+            return Err(invalid("html geht nur mit kind: mockup."))
+        }
+        (AttachmentKind::Image, None, Some(data)) => {
+            use base64::Engine as _;
+            let data = data.trim();
+            // A data: URL is fine too.
+            let data = match data.split_once(";base64,") {
+                Some((head, rest)) if head.starts_with("data:") => rest,
+                _ => data,
+            };
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(data.split_whitespace().collect::<String>())
+                .map_err(|_| invalid("„data_base64“ ist kein gültiges Base64."))?;
+            if bytes.len() > MAX_INLINE_IMAGE_BYTES {
+                return Err(invalid(format!(
+                    "Inline höchstens {} MB; größere Bilder ohne data_base64 anlegen und mit \
+                     upload.command hochladen.",
+                    MAX_INLINE_IMAGE_BYTES / (1024 * 1024)
+                )));
+            }
+            Some(bytes)
+        }
+        (AttachmentKind::Mockup, None, Some(_)) => {
+            return Err(invalid(
+                "data_base64 geht nur mit kind: image; ein Mockup kommt als html.",
+            ))
+        }
+        (_, None, None) => None,
+    };
+    to_json(&app.create_ask_attachment(user_id, kind, content).await?)
+}
+
 /// Whether a call makes the task wait for the owner: `status` is set to
 /// `feedback` and the task was not in `feedback` before (`None` is a new task).
 fn enters_feedback(task: Option<&zunder_core::Task>, fields: &[(&'static str, Value)]) -> bool {
@@ -1339,9 +1408,35 @@ fn refuse_feedback_without_summary(
 /// A structured question of create_task/update_task: the comment field
 /// `ask` with the readable body and the default summary.
 struct Question {
+    /// ID of the question comment, fixed beforehand so the push can bind
+    /// the attachments to it.
+    comment_id: Id,
     ask: Value,
     body: String,
     summary: String,
+    /// IDs of the attachments the question references.
+    attachments: Vec<String>,
+}
+
+impl Question {
+    /// Checks the attachments under the write lock and returns the write
+    /// that binds them to the question comment in the push's transaction.
+    fn attachment_binding(
+        &self,
+        conn: &Connection,
+        owner: Uuid,
+    ) -> AppResult<Option<impl Fn(&Connection) -> anyhow::Result<()> + 'static>> {
+        if self.attachments.is_empty() {
+            return Ok(None);
+        }
+        crate::ask_attachments::check_references(conn, owner, &self.attachments)?;
+        let ids = self.attachments.clone();
+        let comment = self.comment_id.to_string();
+        Ok(Some(move |conn: &Connection| {
+            db::bind_ask_attachments(conn, owner, &ids, &comment)?;
+            Ok(())
+        }))
+    }
 }
 
 /// Keys of the `approval` parameter (merged into `ask`).
@@ -1412,8 +1507,13 @@ fn structured_question(
     let typed: Ask =
         serde_json::from_value(ask.clone()).map_err(|e| AppError::Internal(e.into()))?;
     Ok(Some(Question {
+        comment_id: zunder_core::ids::new_id(),
         body: ask_markdown(&typed),
         summary: default_summary(&typed),
+        attachments: attachment_ids(&typed)
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
         ask,
     }))
 }
@@ -1436,7 +1536,7 @@ fn with_default_summary(fields: &mut Vec<(&'static str, Value)>, question: Optio
 
 /// Writes the question comment in the same push as the status change.
 fn write_question(batch: &mut OpBatch<'_>, task: Id, question: Question, author: Option<String>) {
-    let id = zunder_core::ids::new_id();
+    let id = question.comment_id;
     batch.set_comment(id, fc::TASK_ID, task.to_string());
     batch.set_comment(id, fc::BODY, question.body);
     if let Some(author) = author {

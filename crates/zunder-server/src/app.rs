@@ -1697,7 +1697,7 @@ impl App {
     /// whether or not the backup succeeds.
     pub async fn backup_now(&self) -> AppResult<PathBuf> {
         self.blocking(|inner| {
-            let purged = (|| -> AppResult<(usize, usize, usize)> {
+            let purged = (|| -> AppResult<(usize, usize, usize, usize)> {
                 let writer = lock(&inner.writer);
                 let now = now_ms();
                 Ok((
@@ -1712,14 +1712,19 @@ impl App {
                         &writer.conn,
                         now - crate::answer::ANSWER_PURGE_GRACE_MS,
                     )?,
+                    db::purge_unbound_ask_attachments(
+                        &writer.conn,
+                        now - crate::ask_attachments::UNBOUND_TTL_MS,
+                    )? + inner.release_ask_attachments(&writer.conn)?,
                 ))
             })();
             match &purged {
-                Ok((sessions, clients, answer_tokens)) => tracing::info!(
+                Ok((sessions, clients, answer_tokens, attachments)) => tracing::info!(
                     purged_sessions = sessions,
                     purged_oauth_clients = clients,
                     purged_answer_tokens = answer_tokens,
-                    "expired sessions, OAuth rows and waiting tokens removed"
+                    purged_ask_attachments = attachments,
+                    "expired sessions, OAuth rows, waiting tokens and attachments removed"
                 ),
                 Err(e) => tracing::error!(error = %e, "removing expired sessions failed"),
             }
@@ -1983,6 +1988,17 @@ impl Inner {
             if let Err(e) = self.follow_recurrence(conn, clock, &completions) {
                 tracing::error!(error = %e, "creating next instances of recurring tasks failed");
             }
+            // Likewise: the attachments go with the next change or the
+            // nightly maintenance.
+            if outcome
+                .new_ops
+                .iter()
+                .any(|op| matches!(op.entity, EntityKind::Task | EntityKind::Comment))
+            {
+                if let Err(e) = self.release_ask_attachments(conn) {
+                    tracing::error!(error = %e, "deleting attachments of answered questions failed");
+                }
+            }
         }
         Ok(PushResult {
             accepted: outcome.accepted,
@@ -1994,6 +2010,24 @@ impl Inner {
 }
 
 impl Inner {
+    /// Deletes the attachments of questions that no longer wait (see
+    /// [`crate::ask_attachments::released_asks`]). Must be called with the
+    /// writer lock held.
+    fn release_ask_attachments(&self, conn: &Connection) -> anyhow::Result<usize> {
+        let bound = db::bound_ask_attachments(conn, self.owner_id)?;
+        if bound.is_empty() {
+            return Ok(0);
+        }
+        let released =
+            crate::ask_attachments::released_asks(&self.read_materialized().state, &bound);
+        if released.is_empty() {
+            return Ok(0);
+        }
+        let n = db::delete_ask_attachments_of(conn, self.owner_id, &released)?;
+        tracing::info!(deleted = n, "attachments of answered questions deleted");
+        Ok(n)
+    }
+
     /// Gives every task in `scope` that lies in a project with a key its
     /// reference (`ZUN-42`, see `zunder_core::numbering`), as the server's
     /// own push. Must be called with the writer lock held.

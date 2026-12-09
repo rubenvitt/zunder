@@ -48,6 +48,9 @@ pub const INTAKE_TOKEN_PREFIX: &str = "zi_";
 /// Prefix of waiting tokens (see [`crate::answer`]); only accepted by
 /// `/ask`, never by `/api` or `/mcp`.
 pub const ANSWER_TOKEN_PREFIX: &str = "za_";
+/// Prefix of one-time upload tokens for question attachments
+/// ([`crate::ask_attachments`]).
+pub const UPLOAD_TOKEN_PREFIX: &str = "zu_";
 /// Session lifetime (sliding).
 pub const SESSION_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// A session is extended at most this often.
@@ -147,6 +150,11 @@ pub fn random_secret() -> String {
 /// A fresh API token (`zt_…`).
 pub fn new_api_token() -> String {
     format!("{TOKEN_PREFIX}{}", random_secret())
+}
+
+/// A fresh one-time upload token (`zu_…`).
+pub fn new_upload_token() -> String {
+    format!("{UPLOAD_TOKEN_PREFIX}{}", random_secret())
 }
 
 /// A fresh waiting token (`za_…`).

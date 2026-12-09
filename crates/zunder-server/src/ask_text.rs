@@ -64,11 +64,19 @@ fn question_markdown(n: usize, q: &AskQuestion) -> String {
     if q.multi {
         head.push_str(" (mehrere möglich)");
     }
+    match q.attachments.len() {
+        0 => {}
+        1 => head.push_str(" (mit Anhang)"),
+        n => head.push_str(&format!(" (mit {n} Anhängen)")),
+    }
     let mut lines = vec![head];
     for (i, option) in q.options.iter().enumerate() {
         let mut line = format!("- {}", flat(&option.label));
         if q.recommended == Some(i) {
             line.push_str(" (empfohlen)");
+        }
+        if option.attachment.is_some() {
+            line.push_str(" (mit Anhang)");
         }
         if let Some(description) = option.description.as_deref().map(flat) {
             if !description.is_empty() {

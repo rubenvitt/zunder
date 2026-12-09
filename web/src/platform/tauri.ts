@@ -370,6 +370,11 @@ export class TauriApp {
     return this.call("file_get", { id });
   }
 
+  /** An attachment of a question (`GET /api/ask-attachments/{id}`), as raw IPC answer. */
+  askAttachmentGet(id: string): Promise<ArrayBuffer> {
+    return this.call("ask_attachment_get", { id });
+  }
+
   appInfo(): Promise<AppInfo> {
     return this.call("app_info");
   }
@@ -591,6 +596,12 @@ export class TauriTransport implements SyncTransport, ApiClient {
       this.images.set(id, src);
     }
     return src;
+  }
+
+  async askAttachment(id: string): Promise<Blob> {
+    const bytes = new Uint8Array(await this.app.askAttachmentGet(id));
+    // Screenshots are raster images, everything else is a mockup (HTML).
+    return new Blob([bytes], { type: sniffImageMime(bytes) ?? "text/html" });
   }
 
   calendarSettings(): Promise<CalendarSettings> {

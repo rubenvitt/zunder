@@ -10,6 +10,7 @@ import type { Task } from "../sync/types";
 import { STATUS_LABELS } from "../labels";
 import { setStatus, shorten, submitAnswers } from "../state/actions";
 import { toast } from "../state/ui";
+import { AskAttachment, QuestionAttachments } from "./AskAttachment";
 import { MarkdownField } from "./MarkdownField";
 
 let seq = 0;
@@ -52,6 +53,8 @@ function OptionRow(props: {
   id: string;
   label: string;
   description?: string | null;
+  /** Screenshot or mockup of this option. */
+  attachment?: string | null;
   recommended?: boolean;
   checked: boolean;
   onChange: () => void;
@@ -83,6 +86,7 @@ function OptionRow(props: {
             {props.description}
           </span>
         </Show>
+        <Show when={props.attachment}>{(id) => <AskAttachment id={id()} variant="option" label={props.label} />}</Show>
       </span>
     </label>
   );
@@ -103,7 +107,9 @@ function QuestionField(props: { question: AskQuestion; index: number; count: num
   const state = () => props.draft.questions[props.index]!;
   const own = () => state().other !== null;
   // Short labels without descriptions sit side by side (on wide screens).
+  // Options with pictures sit side by side too, to compare them.
   const inline = () => q().options.every((o) => !o.description && [...o.label].length <= 24);
+  const pictured = () => q().options.some((o) => o.attachment);
   const pick = (label: string) => {
     if (q().multi) {
       const selected = state().selected.includes(label) ? state().selected.filter((l) => l !== label) : [...state().selected, label];
@@ -137,7 +143,8 @@ function QuestionField(props: { question: AskQuestion; index: number; count: num
           <span class="ask-q-hint">Mehrere möglich</span>
         </Show>
       </legend>
-      <div class="ask-options" classList={{ "ask-options-inline": inline() }}>
+      <QuestionAttachments ids={q().attachments} question={q().question} />
+      <div class="ask-options" classList={{ "ask-options-inline": inline() && !pictured(), "ask-options-pictured": pictured() }}>
         <For each={q().options}>
           {(o, k) => (
             <OptionRow
@@ -146,6 +153,7 @@ function QuestionField(props: { question: AskQuestion; index: number; count: num
               id={`${props.id}-o${k()}`}
               label={o.label}
               description={o.description}
+              attachment={o.attachment}
               recommended={q().recommended === k()}
               checked={state().selected.includes(o.label) && (q().multi || !own())}
               onChange={() => pick(o.label)}
