@@ -7,6 +7,7 @@
 //! - [`sync`]: one sync round (push, then snapshot or pull) and [`Syncer`]
 //! - [`login`]: login through the server's OAuth authorization server
 //!   (device token instead of a pasted API token)
+//! - [`link`]: links to the web UI that open the app (universal links)
 //! - [`reminders`]: which local notifications should be pending and how to
 //!   get there from what is scheduled
 //! - [`share`]: items the share extensions (iOS, macOS) left for the app
@@ -18,6 +19,7 @@
 
 pub mod client;
 pub mod error;
+pub mod link;
 pub mod login;
 pub mod reminders;
 pub mod schedule;

@@ -1,9 +1,11 @@
 #!/usr/bin/env ruby
 # Adds the share extension to the Xcode project of `tauri ios init`
 # (src-tauri/gen/apple, not checked in): a target ZunderShare embedded in the
-# app, and the App Group for both. Run after `tauri ios init`, then
+# app, the App Group for both and the app's associated domains (universal
+# links). Run after `tauri ios init`, then
 # `xcodegen generate` in gen/apple:
 #   ruby share/add-ios-extension.rb src-tauri/gen/apple <version>
+require "json"
 require "pathname"
 require "yaml"
 
@@ -71,6 +73,18 @@ entitlements = (app["entitlements"] ||= { "path" => "#{app_name}/#{app_name}.ent
 props = (entitlements["properties"] ||= {})
 groups = (props["com.apple.security.application-groups"] ||= [])
 groups << APP_GROUP unless groups.include?(APP_GROUP)
+
+# Universal links: the app links from plugins.deep-link in tauri.conf.json as
+# associated domains. The deep-link plugin also writes them while building,
+# but automatic signing reads the entitlements before that.
+conf = JSON.parse(Pathname.new(__dir__).join("../src-tauri/tauri.conf.json").read)
+links = conf.dig("plugins", "deep-link", "mobile").to_a
+  .select { |link| link["appLink"] && link["host"] }
+  .map { |link| "applinks:#{link["host"]}" }
+unless links.empty?
+  domains = (props["com.apple.developer.associated-domains"] ||= [])
+  links.each { |link| domains << link unless domains.include?(link) }
+end
 
 spec_path.write(YAML.dump(spec))
 puts "Teilen-Erweiterung in #{spec_path} eingetragen (#{app_name}, Version #{version})"

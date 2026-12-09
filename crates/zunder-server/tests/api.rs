@@ -37,6 +37,21 @@ async fn healthz_without_auth() {
 }
 
 #[tokio::test]
+async fn apple_app_site_association_without_auth() {
+    let s = TestServer::new().await;
+    let r = s
+        .get("/.well-known/apple-app-site-association", Auth::None)
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r
+        .header("content-type")
+        .is_some_and(|v| v.starts_with("application/json")));
+    let details = &r.json()["applinks"]["details"][0];
+    assert_eq!(details["appIDs"], json!(["H95J852PKP.dev.rubeen.zunder"]));
+    assert_eq!(details["components"][0]["/"], "/");
+}
+
+#[tokio::test]
 async fn api_requires_credentials() {
     let s = TestServer::new().await;
     for path in [

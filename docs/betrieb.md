@@ -17,7 +17,7 @@ Zunder läuft unter **`zunder.rubeen.dev`** (öffentlich) und nicht unter `*.rub
 
 Was das für die Sicherheit heißt:
 
-- Ohne Anmeldung erreichbar sind nur `/healthz`, die Login-Strecke unter `/auth/*`, die statischen Dateien der Web-UI und der OAuth-Autorisierungsserver für claude.ai (siehe [claude.ai](#claudeai)):
+- Ohne Anmeldung erreichbar sind nur `/healthz`, `/.well-known/apple-app-site-association` (Universal Links der iOS-App, siehe [`apps/zunder-app/README.md`](../apps/zunder-app/README.md#zunder-links-öffnen-die-app-ios)), die Login-Strecke unter `/auth/*`, die statischen Dateien der Web-UI und der OAuth-Autorisierungsserver für claude.ai (siehe [claude.ai](#claudeai)):
   - Metadaten unter `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` und `/.well-known/oauth-authorization-server`,
   - die offene dynamische Client-Registrierung `POST /oauth/register` (höchstens 30 Registrierungen pro Stunde und 500 Clients insgesamt; Clients ohne gültige Freigabe verschwinden nach einem Tag),
   - `GET /oauth/authorize` (prüft die Anfrage und leitet ohne Session auf den Login um; die Freigabe `POST /oauth/authorize` verlangt eine Session),

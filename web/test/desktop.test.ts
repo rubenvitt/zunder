@@ -13,9 +13,11 @@ import {
   resetDesktopForTests,
   saveConnection,
   setAutostart,
+  startLinks,
   startLogin,
   syncNow,
 } from "../src/state/desktop";
+import { route } from "../src/state/router";
 import { api, pendingCount, setNotifier } from "../src/state/store";
 import type { Rejection } from "../src/sync/types";
 
@@ -34,6 +36,7 @@ function fakeApp(initial: Partial<AppConfig> = {}) {
   };
   const info: AppInfo = { version: "1.4.0", desktop: true, autostart: false, update: { installed: null, last_check: null } };
   const failures = new Map<string, unknown>();
+  const links: string[] = [];
   const emit = (event: string, payload: unknown) => {
     for (const h of listeners.get(event) ?? []) h({ payload });
   };
@@ -64,6 +67,8 @@ function fakeApp(initial: Partial<AppConfig> = {}) {
           return [] as T;
         case "login_start":
           return undefined as T;
+        case "link_take":
+          return (links.pop() ?? null) as T;
         case "app_info":
           return structuredClone(info) as T;
         case "set_autostart":
@@ -83,7 +88,7 @@ function fakeApp(initial: Partial<AppConfig> = {}) {
       return () => set.delete(handler as (e: { payload: unknown }) => void);
     },
   };
-  return { backend, calls, config, info, failures, emit };
+  return { backend, calls, config, info, failures, emit, links };
 }
 
 afterEach(() => resetDesktopForTests());
@@ -222,6 +227,26 @@ describe("desktop state", () => {
     expect(loginState().state).toBe("idle");
     await startLogin({ serverUrl: "https://other.example.org", deviceName: "Mac", discardPending: true });
     expect(fake.calls.at(-1)?.args).toMatchObject({ discard_pending: true });
+  });
+
+  it("opens the view of a link that opened the app", async () => {
+    // The tests run without a DOM; navigate() only sets the hash.
+    vi.stubGlobal("location", { hash: "" });
+    const fake = fakeApp({ server_url: "https://zunder.example.org", has_api_token: true });
+    fake.links.push("#/aufgabe/ZUN-42");
+    await initDesktop(fake.backend);
+    await startLinks();
+    expect(route()).toEqual({ view: "aufgabe", id: "ZUN-42" });
+
+    fake.links.push("#/bereiche/project/p1");
+    fake.emit(EVENTS.link, null);
+    await vi.waitFor(() => expect(route()).toEqual({ view: "bereiche", kind: "project", id: "p1" }));
+
+    // Nothing waits: the view stays.
+    await startLinks();
+    expect(route()).toEqual({ view: "bereiche", kind: "project", id: "p1" });
+    expect(location.hash).toBe("#/bereiche/project/p1");
+    vi.unstubAllGlobals();
   });
 
   it("suggests a device name from the user agent", () => {

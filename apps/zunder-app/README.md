@@ -25,6 +25,7 @@ apps/zunder-app/
     src/update.rs         Selbstaktualisierung aus GitHub-Releases (nur Desktop)
     src/desktop.rs        Menüleisten-Symbol, Weiterlaufen bei geschlossenem Fenster, Autostart (nur Desktop)
     src/share.rs          Teilen aus anderen Apps: Ordner der Teilen-Erweiterung lesen, zunder://share
+    src/link.rs           Zunder-Links öffnen die App (Universal Links), zunder://link
     Entitlements.macos.plist  App Group der macOS-App (gemeinsamer Ordner mit der Teilen-Erweiterung)
   share/                  Teilen-Erweiterung (Swift) für iOS und macOS, siehe „Teilen aus anderen Apps“
     zunder-local/         Speicher, Sync, Anmeldung (OAuth), Erinnerungsplanung – ohne Webview testbar
@@ -205,6 +206,7 @@ Die Web-UI ruft sie mit `invoke` aus `@tauri-apps/api/core` auf (`TauriTransport
 | `focus_set` | `{"update": {"dismissed_on"?, "chosen"?}}` | wie `focus_get`, nach `PUT /api/settings/focus` (fehlender Schlüssel = unverändert, `null` = entfernen; geprüft vom Server) |
 | `share_take` | – | `[{"id","text"?,"url"?,"created_at_ms"}]` – aus anderen Apps Geteiltes, das noch auf seine Aufgabe wartet, älteste zuerst; ohne Teilen-Erweiterung (Linux, Windows, Android, `tauri dev`) leer. Fehler `share` |
 | `share_done` | `{"ids": [String]}` | Zahl entfernter Einträge; die Aufgaben dazu existieren jetzt. Kennungen nur aus Buchstaben, Ziffern und `-`, sonst `share` |
+| `link_take` | – | `String\|null` – Route des letzten Zunder-Links, der die App geöffnet hat (`"#/aufgabe/ZUN-42"`, Startseite `"#/"`), einmalig; `null`, wenn keiner wartet |
 
 Regeln:
 
@@ -222,6 +224,7 @@ Ereignisse (`listen` aus `@tauri-apps/api/event`):
 | `zunder://update` | `UpdateStatus` (wie `check_update`) | Eine neuere Version ist installiert und wartet auf den Neustart (nur Desktop) |
 | `zunder://sync` | `{"ok": true, "report": SyncReport}` oder `{"ok": false, "error": {"code","message"}, "report": SyncReport}` | Ein Sync-Versuch ist fertig; Ablehnungen stehen in `report.rejected` (auch bei `ok: false`: was der Durchgang vor dem Fehler getan hat) und sollten angezeigt werden. Nicht für `reconfigured` |
 | `zunder://share` | `{"count": N}` | Aus anderen Apps Geteiltes wartet (beim Start, bei Rückkehr in den Vordergrund, alle 3 s, solange Einträge warten) – `share_take` |
+| `zunder://link` | `null` | Ein Zunder-Link hat die App geöffnet – `link_take` |
 
 `local_apply` sendet kein Ereignis; die aufrufende UI kennt das Ergebnis.
 
@@ -262,6 +265,16 @@ Zunder steht im Teilen-Menü von iOS und macOS: Ein geteilter Link oder Text wir
 
   Vorhandene Profile werden dabei ungültig; die nächste Signierung legt neue an. Danach den fehlgeschlagenen Job `iOS (TestFlight)` neu starten.
 - **Grenzen:** Nur ein Link je Teilen, Dateien und Bilder werden ignoriert. Auf iOS kommt das Geteilte erst beim nächsten Öffnen der App an (die Erweiterung schreibt nur in den Ordner). Auf dem Mac erscheint Zunder im Teilen-Menü, sobald die App einmal aus `/Applications` gestartet wurde; sonst unter Systemeinstellungen → Allgemein → Anmeldeobjekte & Erweiterungen → Teilen einschalten.
+
+## Zunder-Links öffnen die App (iOS)
+
+Ein Link auf die Web-UI, etwa `https://zunder.rubeen.dev/#/aufgabe/ZUN-42` aus Kalender, Notizen, Mail oder Obsidian, öffnet auf dem iPhone die App bei dieser Aufgabe statt Safari (Universal Links).
+
+- **Server:** `GET /.well-known/apple-app-site-association` nennt die App (`H95J852PKP.dev.rubeen.zunder`) und nur die Startseite `/`. Die Web-UI routet über das Fragment, deshalb zeigt jeder Link dorthin; andere Pfade (`/oauth/*` der Anmeldung, `/calendar/*`, `/api/*` …) bleiben im Browser. Apple holt die Datei über sein CDN, ohne Anmeldung und ohne Weiterleitung; Änderungen kommen erst nach Stunden bis Tagen auf den Geräten an.
+- **App:** `plugins.deep-link.mobile` in `tauri.conf.json` trägt `zunder.rubeen.dev` als App-Link ein; `share/add-ios-extension.rb` schreibt daraus `applinks:zunder.rubeen.dev` in die Associated Domains der App (die CI prüft das im Job `ios-check`). `src/link.rs` nimmt aus dem Link die Route (`zunder_local::link::route`: nur `https`, Pfad `/`), merkt sie sich und meldet `zunder://link`; der Login-Rücksprung (`dev.rubeen.zunder:/oauth`) geht wie bisher an `src/login.rs`.
+- **Web-UI** (`startLinks` in `web/src/state/desktop.ts`): Sobald die lokalen Daten geladen sind und bei jedem `zunder://link` holt sie die Route mit `link_take` und zeigt sie an. So kommt auch der Link an, der die App gestartet hat.
+- **Einmalig bei Apple (Pflicht):** Im [Developer-Portal](https://developer.apple.com/account/resources/identifiers/list), Team `H95J852PKP`, die App-ID `dev.rubeen.zunder` öffnen, Capability **Associated Domains** einschalten, speichern. Die automatische Signierung richtet das wie bei den App Groups nicht selbst ein. Vorhandene Profile werden ungültig; die nächste Signierung legt neue an.
+- **Grenzen:** Wer in Safari selbst auf `zunder.rubeen.dev` ist oder die Adresse eintippt, bleibt in Safari (so will es iOS). Lange auf einen Link drücken bietet „In Zunder öffnen“ und „In Safari öffnen“; die Wahl merkt sich iOS für die Domain. Desktop und Android sind nicht eingerichtet.
 
 ## Erinnerungen
 
