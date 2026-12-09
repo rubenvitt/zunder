@@ -269,7 +269,7 @@ function DetailBody(props: { task: Task; onMount: () => void }) {
     }
     return out;
   };
-  const showDev = () => dev() || !!(t().plan || t().branch || t().pr_url || t().session_url || t().claimed_by);
+  const showDev = () => dev() || !!(t().plan || t().branch || t().pr_url || t().pr_urls.length > 0 || t().session_url || t().claimed_by);
   // The personal reading (weight, for whom, "Heute nicht") belongs outside dev projects.
   const personal = () => !dev();
 
@@ -664,6 +664,9 @@ function DetailBody(props: { task: Task; onMount: () => void }) {
                     </Show>
                   </span>
                   <Show when={t().pr_url}>{(url) => <PrStatusChips url={url()} />}</Show>
+                </Prop>
+                <Prop icon="pullRequest" label="Weitere PRs">
+                  <PrUrlsEditor task={t()} />
                 </Prop>
                 <Prop icon="comment" label="Chat">
                   <span class="prop-inline">
@@ -1122,6 +1125,47 @@ function hostOf(url: string): string {
   } catch {
     return "";
   }
+}
+
+/** Further PRs of the task (`pr_urls`), e.g. in other repos, each with its status. */
+function PrUrlsEditor(props: { task: Task }) {
+  const [value, setValue] = createSignal("");
+  const save = (urls: string[]) => updateTask(props.task.id, { pr_urls: urls });
+  return (
+    <>
+      <ul class="link-list">
+        <For each={props.task.pr_urls}>
+          {(url, i) => (
+            <li class="link-item pr-item">
+              <span class="pr-item-row">
+                <a class="link-text" href={safeHref(url)} target="_blank" rel="noopener noreferrer" title={url}>
+                  {url}
+                </a>
+                <button class="btn btn-ghost btn-icon btn-xs" aria-label="PR entfernen" onClick={() => save(props.task.pr_urls.filter((_, j) => j !== i()))}>
+                  <Icon name="x" size={14} />
+                </button>
+              </span>
+              <PrStatusChips url={url} />
+            </li>
+          )}
+        </For>
+      </ul>
+      <form
+        class="add-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const v = value().trim();
+          if (v && save([...props.task.pr_urls, v])) setValue("");
+        }}
+      >
+        <Icon name="plus" size={16} />
+        <input class="add-input" type="url" {...PLAIN_INPUT} placeholder="Weiteren PR hinzufügen: https://github.com/…" aria-label="Weiterer PR" value={value()} onInput={(e) => setValue(e.currentTarget.value)} />
+        <button class="btn btn-small" type="submit" disabled={!value().trim()} aria-label="PR hinzufügen">
+          Hinzufügen
+        </button>
+      </form>
+    </>
+  );
 }
 
 function VaultLinksEditor(props: { task: Task }) {

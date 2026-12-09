@@ -111,7 +111,7 @@ const FIELDS: Record<string, string[]> = {
   project: ["name", "area_id", "status", "kind", "repo", "description", "view", "key", "deleted"],
   task: [
     "title", "description", "type", "status", "location", "parent_id", "due", "remind_at", "vault_links", "links",
-    "phoenix", "claimed_by", "claim_expires_at", "plan", "branch", "pr_url", "session_url", "ask_summary", "timing_ref", "flame_started_at",
+    "phoenix", "claimed_by", "claim_expires_at", "plan", "branch", "pr_url", "pr_urls", "session_url", "ask_summary", "timing_ref", "flame_started_at",
     "flame_ended_at", "clickup_id", "rank", "undated_ack", "recurrence", "recurrence_prev", "blocked_by", "weight",
     "for_whom", "deferrals", "waiting_on", "goal_id", "planned_on", "day_rank", "flame_log", "ref", "deleted",
   ],

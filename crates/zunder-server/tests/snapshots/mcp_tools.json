@@ -438,6 +438,14 @@
           "description": "URL des Pull Requests (http/https).",
           "type": "string"
         },
+        "pr_urls": {
+          "description": "Weitere PRs dieser Aufgabe, z. B. in anderen Repos; pr_url bleibt der Haupt-PR. http(s)-URLs, verschieden, höchstens 20; ersetzt die ganze Liste.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
         "questions": {
           "description": "Strukturierte Rückfrage (nur zusammen mit status: feedback): 1–4 Fragen mit je 2–6 Antwortmöglichkeiten, optional eine empfohlen. Der Server schreibt daraus im selben Aufruf den Frage-Kommentar (lesbarer Text plus Struktur, Autor wie bei add_comment), ein add_comment vorher entfällt. Bevorzugen, sobald es greifbare Optionen gibt. Eine eigene Antwort in Worten kann der Mensch immer geben, sie ist keine Option.",
           "items": {
@@ -862,6 +870,17 @@
           "description": "URL des Pull Requests (http/https). null entfernt den Wert.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "pr_urls": {
+          "description": "Weitere PRs dieser Aufgabe, z. B. in anderen Repos; pr_url bleibt der Haupt-PR. http(s)-URLs, verschieden, höchstens 20; ersetzt die ganze Liste. [] oder null entfernt alle.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },

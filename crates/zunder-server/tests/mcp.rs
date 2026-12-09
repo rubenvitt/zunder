@@ -416,6 +416,7 @@ async fn create_get_update_with_history() {
         "plan",
         "branch",
         "pr_url",
+        "pr_urls",
         "timing_ref",
         "clickup_id",
         "created_at",
@@ -650,6 +651,73 @@ async fn feedback_needs_a_summary() {
     )
     .await;
     assert_eq!(code, "ask_summary_missing");
+}
+
+#[tokio::test]
+async fn pr_urls_on_create_update_and_filter() {
+    let (s, t) = setup().await;
+    let (_, dev, _) = structure(&s, &t).await;
+    let main = "https://github.com/o/app/pull/1";
+    let web = "https://github.com/o/web/pull/2";
+    let api = "https://github.com/o/api/pull/3";
+    let r = mcp_ok(
+        &s,
+        &t,
+        "create_task",
+        json!({"title": "Zwei Repos", "location": {"kind": "project", "id": dev}, "pr_url": main, "pr_urls": [web]}),
+    )
+    .await;
+    assert_eq!(r["task"]["pr_url"], main);
+    assert_eq!(r["task"]["pr_urls"], json!([web]));
+    let task = r["task"]["id"].as_str().unwrap().to_owned();
+    let plain = create(&s, &t, json!({"title": "Ohne"})).await;
+    let r = mcp_ok(&s, &t, "get_task", json!({"task_id": plain})).await;
+    assert_eq!(r["task"]["pr_urls"], json!([]));
+
+    // update_task replaces the whole list; pr_url stays untouched.
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "pr_urls": [api, web]}),
+    )
+    .await;
+    assert_eq!(r["task"]["pr_urls"], json!([api, web]));
+    assert_eq!(r["task"]["pr_url"], main);
+    let r = mcp_ok(&s, &t, "filter_tasks", json!({"project_id": dev})).await;
+    assert_eq!(titles(&r), ["Zwei Repos"]);
+    assert_eq!(r["tasks"][0]["pr_urls"], json!([api, web]));
+
+    for bad in [json!([web, web]), json!(["kein-link"]), json!(web)] {
+        let (code, _) = mcp_err(
+            &s,
+            &t,
+            "update_task",
+            json!({"task_id": task, "pr_urls": bad}),
+        )
+        .await;
+        assert!(!code.is_empty());
+    }
+    let r = mcp_ok(&s, &t, "get_task", json!({"task_id": task})).await;
+    assert_eq!(r["task"]["pr_urls"], json!([api, web]));
+
+    for clear in [json!([]), Value::Null] {
+        mcp_ok(
+            &s,
+            &t,
+            "update_task",
+            json!({"task_id": task, "pr_urls": [web]}),
+        )
+        .await;
+        let r = mcp_ok(
+            &s,
+            &t,
+            "update_task",
+            json!({"task_id": task, "pr_urls": clear}),
+        )
+        .await;
+        assert_eq!(r["task"]["pr_urls"], json!([]));
+    }
 }
 
 #[tokio::test]

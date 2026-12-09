@@ -57,6 +57,7 @@ const TASK_FIELDS: &[&str] = &[
     ft::PLAN,
     ft::BRANCH,
     ft::PR_URL,
+    ft::PR_URLS,
     ft::SESSION_URL,
     ft::ASK_SUMMARY,
     ft::GOAL_ID,

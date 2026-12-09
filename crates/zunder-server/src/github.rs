@@ -1,4 +1,4 @@
-//! Status of GitHub pull requests linked from tasks (`pr_url`).
+//! Status of GitHub pull requests linked from tasks (`pr_url`, `pr_urls`).
 //!
 //! The web UI and the app ask `POST /api/pr-status` for the PR links they
 //! show; the server reads them in one GraphQL request per batch

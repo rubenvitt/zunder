@@ -36,9 +36,9 @@ export function isFilterActive(filter: TaskFilter): boolean {
   return filter.query.trim() !== "" || filter.types.length > 0 || filter.weights.length > 0;
 }
 
-/** What the text query searches in one task: reference, title, description, plan, branch, PR, whom it waits on. */
+/** What the text query searches in one task: reference, title, description, plan, branch, PRs, whom it waits on. */
 function haystackOf(task: Task): string {
-  return [task.ref, task.title, task.description, task.plan, task.branch, task.pr_url, task.waiting_on].filter(Boolean).join(" ");
+  return [task.ref, task.title, task.description, task.plan, task.branch, task.pr_url, ...task.pr_urls, task.waiting_on].filter(Boolean).join(" ");
 }
 
 /** Haystack for umlaut-tolerant matching: "ae" also stands as "a", so "prufung" finds "Prüfung". */

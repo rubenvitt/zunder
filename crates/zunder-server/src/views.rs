@@ -119,6 +119,8 @@ pub struct TaskView {
     pub plan: Option<String>,
     pub branch: Option<String>,
     pub pr_url: Option<String>,
+    /// Further PRs besides `pr_url` (empty when there are none).
+    pub pr_urls: Vec<String>,
     pub session_url: Option<String>,
     pub ask_summary: Option<String>,
     pub timing_ref: Option<String>,
@@ -339,6 +341,7 @@ impl TaskView {
             plan: task.plan,
             branch: task.branch,
             pr_url: task.pr_url,
+            pr_urls: task.pr_urls,
             session_url: task.session_url,
             ask_summary: task.ask_summary,
             timing_ref: task.timing_ref,

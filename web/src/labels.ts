@@ -202,6 +202,7 @@ export const FIELD_LABELS: Record<string, string> = {
   plan: "Plan",
   branch: "Branch",
   pr_url: "PR",
+  pr_urls: "Weitere PRs",
   timing_ref: "Timing",
   flame_started_at: "Flamme gestartet",
   flame_ended_at: "Flamme beendet",

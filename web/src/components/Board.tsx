@@ -15,7 +15,7 @@ import { AskBar } from "./AskBar";
 import { EmptyState } from "./EmptyState";
 import { Icon } from "./Icon";
 import { PrBadge } from "./PrBadge";
-import { prStatus } from "../state/prs";
+import { allPrsMerged, taskPrUrls } from "../state/prs";
 import { Modal } from "./Modal";
 import { RefButton, SubtaskToggle, SubtaskTree } from "./TaskBits";
 import { TaskList } from "./TaskList";
@@ -271,13 +271,10 @@ function Card(props: {
   // Every subtask done or dropped while the task itself is still open: closing is one click away.
   const readyToClose = () =>
     !isClosed(props.task.status) && taskIndex().childrenOf(props.task.id).length > 0 && !openSubtasks();
-  // The linked PR is merged while the task is still open: offer closing, never do it on its own.
+  const prUrls = () => taskPrUrls(props.task);
+  // All linked PRs are merged while the task is still open: offer closing, never do it on its own.
   // Open subtasks still need work, so the offer waits for them.
-  const prMerged = () =>
-    !isClosed(props.task.status) &&
-    !!props.task.pr_url &&
-    prStatus(props.task.pr_url)?.state === "merged" &&
-    !openSubtasks();
+  const prMerged = () => !isClosed(props.task.status) && allPrsMerged(prUrls()) && !openSubtasks();
   return (
     <li
       ref={(el) => {
@@ -339,7 +336,7 @@ function Card(props: {
             <button
               type="button"
               class="btn btn-small card-close"
-              title={prMerged() ? "Der PR ist gemergt" : "Alle Unteraufgaben sind erledigt"}
+              title={prMerged() ? (prUrls().length > 1 ? "Alle PRs sind gemergt" : "Der PR ist gemergt") : "Alle Unteraufgaben sind erledigt"}
               onClick={(e) => {
                 e.stopPropagation();
                 if (setStatus(props.task.id, "done")) toast(`„${shorten(props.task.title)}“ → ${STATUS_LABELS.done}`);
@@ -375,14 +372,14 @@ function Card(props: {
         </div>
       </Show>
       {/* The PR's status shows on every board; branch and claim only in the dev view. */}
-      <Show when={props.task.pr_url || (props.devDetails && (props.task.branch || isClaimActive(props.task, now())))}>
+      <Show when={prUrls().length > 0 || (props.devDetails && (props.task.branch || isClaimActive(props.task, now())))}>
         <span class="card-dev">
           <Show when={props.devDetails && props.task.branch}>
             <span class="mono card-branch" title="Branch">
               <Icon name="branch" size={12} /> {props.task.branch}
             </span>
           </Show>
-          <Show when={props.task.pr_url}>{(url) => <PrBadge url={url()} />}</Show>
+          <For each={prUrls()}>{(url) => <PrBadge url={url} />}</For>
         </span>
       </Show>
     </li>

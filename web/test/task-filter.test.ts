@@ -14,6 +14,7 @@ function task(id: string, extra: Partial<Task> = {}): Task {
     plan: null,
     branch: null,
     pr_url: null,
+    pr_urls: [],
     waiting_on: null,
     weight: null,
     ref: null,
@@ -61,6 +62,7 @@ describe("matchesFilter", () => {
     expect(matchesFilter(task("a", { branch: "feature/suche" }), f({ query: "feature/suche" }))).toBe(true);
     expect(matchesFilter(task("a", { plan: "Index bauen" }), f({ query: "index" }))).toBe(true);
     expect(matchesFilter(task("a", { pr_url: "https://github.com/o/r/pull/7" }), f({ query: "pull/7" }))).toBe(true);
+    expect(matchesFilter(task("a", { pr_urls: ["https://github.com/o/web/pull/8"] }), f({ query: "web/pull/8" }))).toBe(true);
     expect(matchesFilter(task("a", { waiting_on: "Anna" }), f({ query: "anna" }))).toBe(true);
   });
 

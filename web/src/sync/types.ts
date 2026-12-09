@@ -128,6 +128,7 @@ export const TASK_FIELDS = [
   "plan",
   "branch",
   "pr_url",
+  "pr_urls",
   "session_url",
   "ask_summary",
   "timing_ref",
@@ -227,6 +228,8 @@ export interface Task extends EntityMeta {
   plan: string | null;
   branch: string | null;
   pr_url: string | null;
+  /** Further PRs besides `pr_url`, e.g. in other repos. */
+  pr_urls: string[];
   session_url: string | null;
   ask_summary: string | null;
   timing_ref: string | null;

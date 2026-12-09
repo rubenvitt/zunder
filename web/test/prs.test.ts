@@ -1,7 +1,7 @@
 import { createRoot } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createPrTracker, isGithubPr, REFRESH_MS } from "../src/state/prs";
-import type { PrStatuses } from "../src/sync/types";
+import { allPrsMerged, createPrTracker, isGithubPr, REFRESH_MS, taskPrUrls } from "../src/state/prs";
+import type { PrStatus, PrStatuses } from "../src/sync/types";
 
 const A = "https://github.com/o/r/pull/1";
 const B = "https://github.com/o/r/pull/2";
@@ -16,6 +16,33 @@ describe("isGithubPr", () => {
     expect(isGithubPr("https://gitlab.com/o/r/pull/1")).toBe(false);
     expect(isGithubPr("https://github.com/o/r/pull/0")).toBe(false);
     expect(isGithubPr("https://github.com/o/r/pull/12abc")).toBe(false);
+  });
+});
+
+describe("taskPrUrls", () => {
+  it("lists the main PR first, then the further ones, without blanks or doubles", () => {
+    expect(taskPrUrls({ pr_url: A, pr_urls: [B] })).toEqual([A, B]);
+    expect(taskPrUrls({ pr_url: null, pr_urls: [B] })).toEqual([B]);
+    expect(taskPrUrls({ pr_url: A, pr_urls: [A, B] })).toEqual([A, B]);
+    expect(taskPrUrls({ pr_url: "  ", pr_urls: [] })).toEqual([]);
+  });
+});
+
+describe("allPrsMerged", () => {
+  const merged: PrStatus = { ...open, state: "merged", review: null, checks: null };
+  const of = (map: Record<string, PrStatus | null>) => (url: string) => map[url];
+
+  it("needs every GitHub PR merged", () => {
+    expect(allPrsMerged([A, B], of({ [A]: merged, [B]: merged }))).toBe(true);
+    expect(allPrsMerged([A, B], of({ [A]: merged, [B]: open }))).toBe(false);
+    expect(allPrsMerged([A, B], of({ [A]: merged }))).toBe(false);
+    expect(allPrsMerged([A, B], of({ [A]: merged, [B]: null }))).toBe(false);
+  });
+
+  it("ignores links GitHub cannot report on, but needs at least one PR", () => {
+    expect(allPrsMerged([A, "https://gitlab.com/o/r/-/merge_requests/1"], of({ [A]: merged }))).toBe(true);
+    expect(allPrsMerged(["https://gitlab.com/o/r/-/merge_requests/1"], of({}))).toBe(false);
+    expect(allPrsMerged([], of({}))).toBe(false);
   });
 });
 
