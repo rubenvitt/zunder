@@ -1,5 +1,5 @@
-// The phone's tab bar: four fixed views and "Mehr" for the rest, as on iOS. A lens of glass marks
-// the current tab; a thumb can slide over the bar, the lens follows, and letting go switches.
+// The phone's tab bar: four fixed views and "Mehr" for the rest, as on iOS. An ink line marks
+// the current tab; a thumb can slide over the bar, the line follows, and letting go switches.
 
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { Icon, type IconName } from "./Icon";
@@ -12,8 +12,8 @@ export interface TabItem {
   icon: IconName;
 }
 
-/** Inner padding of the bar (matches `.tabbar` in glass.css): the lens and the hit test start there. */
-const PAD = 5;
+/** Inner padding of the bar (matches `.tabbar` in mono.css): the marker and the hit test start there. */
+const PAD = 0;
 /** A thumb must travel this far sideways before a press becomes a slide. */
 const SLOP = 8;
 
@@ -148,7 +148,7 @@ export function TabBar(props: {
           class="tab-lens"
           aria-hidden="true"
           classList={{ hidden: lensIndex() < 0 }}
-          style={{ transform: dragX() !== null ? `translateX(${dragX()}px) scale(1.08)` : `translateX(${Math.max(0, lensIndex()) * 100}%)` }}
+          style={{ transform: dragX() !== null ? `translateX(${dragX()}px)` : `translateX(${Math.max(0, lensIndex()) * 100}%)` }}
         />
         <For each={props.primary}>
           {(item, i) => (

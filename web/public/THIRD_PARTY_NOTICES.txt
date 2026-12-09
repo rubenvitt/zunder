@@ -28,13 +28,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ------------------------------------------------------------------------
-Hanken Grotesk (@fontsource-variable/hanken-grotesk), https://github.com/marcologous/hanken-grotesk
-Bricolage Grotesque (@fontsource-variable/bricolage-grotesque), https://github.com/ateliertriay/bricolage
-Schriften der Oberfläche (Text und Überschriften).
+Geist (@fontsource-variable/geist), https://github.com/vercel/geist-font
+Geist Mono (@fontsource-variable/geist-mono), https://github.com/vercel/geist-font
+Schriften der Oberfläche (Text, Zahlen und Kennungen).
 ------------------------------------------------------------------------
 
-Copyright 2021 The Hanken Grotesk Project Authors (https://github.com/marcologous/hanken-grotesk)
-Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

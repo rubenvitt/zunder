@@ -12,7 +12,7 @@ import { STATUS_LABELS } from "../labels";
 import { validateAnswers, type Answers } from "../sync/ask";
 import { api, data, getEngine, now, taskIndex } from "./store";
 import { expectNextInstance } from "./series";
-import { setDeferRequest, setDetailId, setDropRequest, setSelectedId, toast } from "./ui";
+import { askToast, setDeferRequest, setDetailId, setDropRequest, setSelectedId, toast } from "./ui";
 import { deferDay, deferFields, needsDecision, type DeferTarget } from "../sync/defer";
 import { dayOrderChanges } from "../sync/day-order";
 import { todayList } from "../sync/planning";
@@ -158,8 +158,12 @@ export function warnIfOpenChildren(id: string): void {
 export function toggleDone(id: string): void {
   const task = data.tasks[id];
   if (!task) return;
-  const next: TaskStatus = task.status === "done" ? "open" : "done";
-  if (setStatus(id, next)) toast(`„${shorten(task.title)}“ → ${STATUS_LABELS[next]}`);
+  const prev = task.status;
+  const next: TaskStatus = prev === "done" ? "open" : "done";
+  if (!setStatus(id, next)) return;
+  // Done is the common case and easy to hit by mistake: one tap takes it back.
+  if (next === "done") askToast(`„${shorten(task.title)}“ erledigt`, [{ label: "Rückgängig", run: () => void setStatus(id, prev) }], 6000);
+  else toast(`„${shorten(task.title)}“ → ${STATUS_LABELS[next]}`);
 }
 
 /** Moves a task to a location; a subtask is detached from its parent. */

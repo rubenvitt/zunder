@@ -1,0 +1,768 @@
+/* Zunder – Mono: the component and interaction layer over styles.css (tokens live there).
+   Interaction rules:
+   - Feedback is immediate: hover tints within --fast, nothing waits for an animation.
+   - Pressing never scales; it darkens one step. Focus is a 2px ink ring with a gap.
+   - What is selected gets an ink bar on its leading edge, never a coloured fill.
+   - Things that appear move 4–8 px and fade in --medium; things that leave just fade.
+   - Nothing pulses, glows or loops. A running flame says so in ink and numbers.
+   - Every destructive or common one-tap action (done, defer, drop) can be undone from the toast. */
+
+html,
+body {
+  font-size: 14px;
+  letter-spacing: -0.006em;
+}
+::selection {
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+:focus-visible {
+  outline-offset: 2px;
+}
+
+/* ---- Layout: no floating sheets, columns divided by hairlines -------------------------- */
+
+.app {
+  padding: 0;
+  background: var(--bg);
+}
+.sidebar {
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border);
+  padding: 0.75rem 0.75rem 0.5rem;
+}
+.main,
+.detail {
+  border-radius: 0;
+  box-shadow: none;
+}
+.detail {
+  margin-left: 0;
+  border-left: 1px solid var(--border);
+  animation: mono-in-x var(--medium) var(--ease);
+}
+@keyframes mono-in-x {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+@keyframes mono-in-y {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes mono-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- Type ------------------------------------------------------------------------------- */
+
+h1 {
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+/* Section headings: small caps-like labels on a hairline. */
+h2 {
+  font-size: 0.72rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border);
+}
+.modal h2,
+.focus-head h2,
+.palette h2 {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+h2 .count,
+.chip-ref,
+.day-date,
+.nav-count,
+.count-badge,
+.tab-count,
+kbd {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.brand {
+  font-family: var(--font);
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: -0.03em;
+}
+.logo-mark {
+  border-radius: 0;
+  box-shadow: none;
+}
+kbd {
+  border-radius: 3px;
+  box-shadow: none;
+  font-size: 0.68rem;
+}
+
+/* ---- Controls ------------------------------------------------------------------------------ */
+
+.btn,
+.chip-button,
+.search-button,
+.nav-item,
+.tab,
+.check,
+.fab,
+.field {
+  transition:
+    background var(--fast) var(--ease),
+    border-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    opacity var(--fast) var(--ease);
+}
+.btn {
+  border-radius: var(--radius-small);
+  box-shadow: none;
+}
+.btn:active:not(:disabled),
+.chip-button:active,
+.nav-item:active,
+.tab:active,
+.fab:active,
+.check:active {
+  transform: none;
+}
+.btn:active:not(:disabled) {
+  background: var(--surface-3);
+}
+.btn-primary {
+  box-shadow: none;
+  font-weight: 500;
+  border-color: var(--accent-solid);
+}
+.btn-primary:hover {
+  border-color: var(--accent-solid-hover);
+}
+.btn-primary:active:not(:disabled) {
+  background: var(--accent-solid-hover);
+}
+.btn-primary kbd {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--accent-text) 35%, transparent);
+}
+.btn-soft {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-weight: 500;
+}
+.btn-soft:hover {
+  background: var(--surface-2);
+  border-color: var(--text);
+}
+.btn-danger:hover {
+  background: var(--danger-soft);
+}
+.field {
+  box-shadow: none;
+  border-color: var(--border);
+}
+.field:hover {
+  border-color: var(--border-strong);
+}
+.field:focus {
+  border-color: var(--text);
+  box-shadow: 0 0 0 1px var(--text);
+}
+.search-button {
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.search-button:hover {
+  background: var(--bg);
+  border-color: var(--border-strong);
+  color: var(--text-2);
+}
+.segmented {
+  border-radius: var(--radius-small);
+  box-shadow: inset 0 0 0 1px var(--border);
+  background: transparent;
+}
+.segmented button {
+  border-radius: var(--radius-xs);
+}
+.segmented button.active {
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: none;
+}
+
+/* ---- Navigation --------------------------------------------------------------------------- */
+
+.nav-item {
+  border-radius: var(--radius-xs);
+  font-weight: 450;
+  padding-block: 0.36rem;
+}
+.nav-item:hover {
+  background: var(--surface-2);
+}
+.nav-item.active {
+  background: var(--surface-3);
+  box-shadow: none;
+  font-weight: 550;
+}
+.nav-item.active .icon {
+  color: var(--text);
+}
+.nav-count.hot,
+.tab-count {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--text);
+  line-height: calc(1.3rem - 2px);
+  font-weight: 500;
+}
+.tree-item {
+  border-radius: var(--radius-xs);
+}
+
+/* ---- Tasks: rows on hairlines, square checks, ink selection bar --------------------------- */
+
+.task-row {
+  border-radius: 0;
+}
+.task-row + .task-row,
+.task-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.task-row-inner {
+  border-radius: 0;
+  transition:
+    transform var(--medium) var(--ease),
+    background var(--fast) var(--ease);
+}
+.task-row:hover .task-row-inner {
+  background: var(--surface-2);
+}
+.task-row.selected .task-row-inner {
+  background: var(--surface-2);
+  box-shadow: inset 2px 0 0 var(--text);
+}
+.task-row:has(.task-main:focus-visible) .task-row-inner {
+  box-shadow:
+    inset 0 0 0 2px var(--focus),
+    inset 2px 0 0 var(--text);
+}
+/* Done: the title is struck through by a line drawn from the left, then the row quiets. */
+.task-title {
+  font-weight: 500;
+  background: linear-gradient(currentColor, currentColor) 0 55% / 0 1px no-repeat;
+  transition:
+    background-size var(--medium) var(--ease),
+    color var(--medium) var(--ease);
+}
+.task-row.closed .task-title {
+  text-decoration: none;
+  color: var(--muted);
+  background-size: 100% 1px;
+}
+.row-actions .btn {
+  border-radius: var(--radius-xs);
+}
+/* Swiping on the phone: right completes (ink), left removes (red). */
+.swipe-hint {
+  background: var(--danger);
+  color: var(--on-danger);
+  font-weight: 500;
+}
+.swipe-hint.right {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.check {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+}
+.check-small {
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+}
+.check:hover {
+  border-color: var(--text);
+  color: var(--muted);
+  box-shadow: none;
+}
+/* Status by how far the box is filled: in progress half, feedback two thirds, review three quarters. */
+.check[data-status="in_progress"],
+.check[data-status="feedback"],
+.check[data-status="review"] {
+  border-color: var(--text);
+  background: linear-gradient(to top, var(--text) 50%, var(--bg) 50%);
+  box-shadow: inset 0 0 0 2px var(--bg);
+}
+.check[data-status="feedback"] {
+  background: linear-gradient(to top, var(--text) 66%, var(--bg) 66%);
+}
+.check[data-status="review"] {
+  background: linear-gradient(to top, var(--text) 80%, var(--bg) 80%);
+}
+.check[data-status="blocked"] {
+  border-color: var(--text);
+  border-style: dashed;
+}
+.check.done {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+  animation: none;
+}
+
+/* ---- Chips: outline, never filled ---------------------------------------------------------- */
+
+.chip {
+  border-radius: var(--radius-xs);
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-weight: 450;
+  height: 1.3rem;
+}
+.chip.chip-muted,
+.chip.chip-ref {
+  border-color: transparent;
+}
+.chip.chip-danger,
+.chip.chip-type-bug {
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  color: var(--danger);
+  background: transparent;
+}
+.chip.chip-accent,
+.chip.chip-phoenix,
+.chip.chip-recurring,
+.chip.chip-status-in_progress,
+.chip.chip-status-feedback,
+.chip.chip-status-review,
+.chip.chip-status-blocked,
+.chip.chip-type-feature,
+.chip.chip-warning,
+.chip.chip-waiting {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.chip.chip-burning {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+  animation: none;
+}
+.chip-button {
+  border-radius: var(--radius-small);
+  box-shadow: none;
+  background: var(--bg);
+}
+.chip-filter[aria-pressed="true"] {
+  border-radius: var(--radius-small);
+}
+.count-badge {
+  background: transparent;
+  border: 1px solid var(--border);
+}
+.progress {
+  border-radius: 0;
+  height: 2px;
+}
+.progress-fill {
+  background: var(--text);
+  border-radius: 0;
+}
+
+/* ---- Today ------------------------------------------------------------------------------- */
+
+.focus {
+  background: var(--bg);
+  border: 1px solid var(--text);
+  box-shadow: none;
+}
+.focus.focus-quiet {
+  border: 1px dashed var(--border-strong);
+}
+.focus.focus-burning {
+  border: 1px solid var(--text);
+  background: var(--bg);
+  box-shadow: inset 3px 0 0 var(--text);
+}
+.focus.drop-active {
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+.focus.focus-burning .focus-head h2 {
+  color: var(--text);
+}
+.day-strip {
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.day-strip > li + li .day-cell {
+  border-left: 1px solid var(--border);
+}
+.day-cell,
+.day-empty {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.day-cell:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.day-count {
+  font-family: var(--font);
+  font-weight: 400;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+.day-cell::after {
+  height: 2px;
+  border-radius: 0;
+}
+.week-mirror {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.commitments-count,
+.commitments-hint {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+.balance-seg {
+  border-radius: 0;
+}
+.balance-weight-brand {
+  background: var(--text);
+}
+
+/* ---- Flames: a running one is inverted, nothing glows -------------------------------------- */
+
+.flame-item.burning,
+.flame-strip.burning {
+  animation: none;
+  box-shadow: none;
+  border: 1px solid var(--text);
+  background: var(--bg);
+}
+
+/* ---- Cards, board, notices ------------------------------------------------------------------- */
+
+.card {
+  border-radius: var(--radius);
+  box-shadow: none;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.card:hover {
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+.card.selected {
+  border-color: var(--text);
+  box-shadow: inset 2px 0 0 var(--text);
+}
+.board-column {
+  border-radius: var(--radius);
+  background: var(--sidebar-bg);
+  border: 1px solid var(--border);
+}
+.notice {
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+
+/* ---- Status glyphs: the same square language as the check, everywhere ----------------- */
+
+.status-dot,
+.board-column-head::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  border: 1px solid var(--text);
+  background: transparent;
+}
+.status-dot[data-status="in_progress"],
+.board-column[data-status="in_progress"] .board-column-head::before {
+  border-color: var(--text);
+  background: linear-gradient(to top, var(--text) 50%, transparent 50%);
+}
+.status-dot[data-status="feedback"] {
+  border-color: var(--text);
+  background: linear-gradient(to top, var(--text) 66%, transparent 66%);
+}
+.status-dot[data-status="review"],
+.board-column[data-status="review"] .board-column-head::before {
+  border-color: var(--text);
+  background: linear-gradient(to top, var(--text) 80%, transparent 80%);
+}
+.status-dot[data-status="blocked"],
+.board-column[data-status="blocked"] .board-column-head::before {
+  border-color: var(--text);
+  border-style: dashed;
+  background: transparent;
+}
+.status-dot[data-status="done"],
+.board-column[data-status="done"] .board-column-head::before {
+  border-color: var(--text);
+  background: var(--text);
+}
+.status-dot[data-status="dropped"] {
+  border-color: var(--muted);
+  border-style: dashed;
+}
+.status-select {
+  background-image:
+    linear-gradient(to top, var(--status-fill, transparent) var(--status-share, 0%), transparent var(--status-share, 0%)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23737373' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size:
+    0.55rem 0.55rem,
+    0.75rem;
+}
+.status-select {
+  --status-fill: var(--text);
+}
+.status-select[data-status="in_progress"] {
+  --status-share: 50%;
+}
+.status-select[data-status="feedback"] {
+  --status-share: 66%;
+}
+.status-select[data-status="review"] {
+  --status-share: 80%;
+}
+.status-select[data-status="done"] {
+  --status-share: 100%;
+}
+
+/* ---- Overlays: a line and a faint drop, no blur ------------------------------------------- */
+
+.backdrop {
+  background: rgb(0 0 0 / 0.28);
+  backdrop-filter: none;
+  animation: mono-fade var(--fast) var(--ease);
+}
+@media (prefers-color-scheme: dark) {
+  .backdrop {
+    background: rgb(0 0 0 / 0.65);
+  }
+}
+.modal {
+  border-radius: var(--radius);
+  animation: mono-in-y var(--medium) var(--ease);
+}
+.palette-item {
+  border-radius: var(--radius-xs);
+}
+.context-menu {
+  border-radius: var(--radius-small);
+  animation: mono-fade var(--fast) var(--ease);
+}
+.toast {
+  border-radius: var(--radius);
+  font-weight: 450;
+  animation: mono-in-y var(--medium) var(--ease);
+}
+.toast .toast-action {
+  border-radius: var(--radius-xs);
+  border-color: color-mix(in srgb, var(--bg) 40%, transparent);
+  font-weight: 550;
+}
+.toast-warning {
+  background: var(--text);
+  color: var(--bg);
+}
+.empty-state {
+  animation: mono-fade var(--medium) var(--ease);
+}
+
+/* ---- Login and empty states: plain paper ------------------------------------------------- */
+
+.login {
+  background: var(--bg);
+}
+.empty-icon {
+  border-radius: var(--radius);
+  color: var(--text);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* ---- Phone: flat bars along the edges, an ink line marks the tab --------------------------- */
+
+@media (max-width: 900px) {
+  .topbar {
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .tabbar {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(var(--tabbar) + env(safe-area-inset-bottom));
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-radius: 0;
+    background: var(--bg);
+    backdrop-filter: none;
+    box-shadow: none;
+    border-top: 1px solid var(--border);
+    /* The bar takes the slide itself: no scrolling, no back swipe from here. */
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .tab-lens {
+    position: absolute;
+    top: -1px;
+    left: env(safe-area-inset-left);
+    width: calc((100% - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--tabs, 5));
+    height: 2px;
+    background: var(--text);
+    pointer-events: none;
+    transition:
+      transform var(--medium) var(--ease),
+      opacity var(--fast);
+  }
+  .tab-lens.hidden {
+    opacity: 0;
+  }
+  .tabbar.sliding .tab-lens {
+    transition: none;
+  }
+  .tab {
+    border-radius: 0;
+    font-size: 0.66rem;
+    font-weight: 450;
+  }
+  .tab.active {
+    background: none;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .tab.active .icon,
+  .tab.hover,
+  .tab.hover .icon {
+    color: var(--text);
+  }
+  .tabbar.sliding .tab.active:not(.hover),
+  .tabbar.sliding .tab.active:not(.hover) .icon {
+    color: var(--muted);
+  }
+  .tab:active {
+    background: var(--surface-2);
+  }
+  .tab-count {
+    box-shadow: 0 0 0 2px var(--bg);
+    background: var(--bg);
+  }
+  .tab-more {
+    position: fixed;
+    right: max(0.5rem, env(safe-area-inset-right));
+    bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 0.5rem);
+    z-index: 30;
+    min-width: 13.5rem;
+    display: flex;
+    flex-direction: column;
+    padding: 0.25rem;
+    border-radius: var(--radius);
+    background: var(--bg);
+    box-shadow: var(--shadow-lg);
+    animation: mono-in-y var(--medium) var(--ease);
+  }
+  .tab-more-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 2.9rem;
+    padding: 0 0.85rem;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: none;
+    color: var(--text);
+    font-weight: 450;
+    text-align: left;
+    cursor: pointer;
+  }
+  .tab-more-item span:first-of-type {
+    flex: 1;
+  }
+  .tab-more-item .icon {
+    color: var(--muted);
+  }
+  .tab-more-item:active,
+  .tab-more-item.active {
+    background: var(--surface-2);
+  }
+  .tab-more-item.active {
+    box-shadow: inset 2px 0 0 var(--text);
+    font-weight: 600;
+  }
+  .tab-more-item.active .icon {
+    color: var(--text);
+  }
+  .tab-more-count {
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 0.8rem;
+  }
+  .fab {
+    width: 52px;
+    height: 52px;
+    border-radius: var(--radius);
+    background: var(--accent-solid);
+    box-shadow: none;
+    bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 0.85rem);
+  }
+  .fab:active {
+    background: var(--accent-solid-hover);
+  }
+  /* The plus steps aside while "Mehr" is open. */
+  .app:has(.tab-more) .fab {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .task-row:hover .task-row-inner {
+    background: transparent;
+  }
+  .detail {
+    border-left: 0;
+    animation: mono-in-y var(--medium) var(--ease);
+  }
+  .modal {
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+}
+
+/* ---- Less motion: nothing moves, colours still change ---------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .detail,
+  .modal,
+  .toast,
+  .tab-more,
+  .tab-lens,
+  .task-title {
+    animation: none;
+    transition: none;
+  }
+}
