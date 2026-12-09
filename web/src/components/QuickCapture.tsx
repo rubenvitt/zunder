@@ -1,5 +1,6 @@
 import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { captureContext } from "../capture/context";
+import { haptic } from "../platform/haptics";
 import { parseCapture, slugify } from "../capture/parse";
 import { IMAGE_ALT, imageMarkdown, imagesFrom } from "../files";
 import { formatDue, localDate, parseDue } from "../sync/dates";
@@ -138,6 +139,7 @@ export function QuickCapture() {
     // Quick capture only creates root tasks, so a rhythm is always allowed (contract 2.5).
     const id = createTask({ title, description, location, due: result.due, remind_at: result.remind_at, recurrence: result.recurrence, weight: result.weight, for_whom: result.for_whom, waiting_on: result.waiting_on });
     if (!id) return;
+    haptic("success");
     // "Zugesagt oder selbst verpflichtet?" (contract 5.1), outside dev projects like the chips.
     // A task that already waits on someone is handed back and no open commitment: no question.
     if (result.for_whom === "andere" && !result.waiting_on && !isDevLocation(location, (pid) => data.projects[pid])) {

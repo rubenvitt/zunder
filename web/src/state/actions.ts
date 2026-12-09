@@ -12,6 +12,7 @@ import { STATUS_LABELS } from "../labels";
 import { validateAnswers, type Answers } from "../sync/ask";
 import { api, data, getEngine, now, taskIndex } from "./store";
 import { expectNextInstance } from "./series";
+import { haptic } from "../platform/haptics";
 import { askToast, setDeferRequest, setDetailId, setDropRequest, setSelectedId, toast } from "./ui";
 import { deferDay, deferFields, needsDecision, type DeferTarget } from "../sync/defer";
 import { dayOrderChanges } from "../sync/day-order";
@@ -112,6 +113,7 @@ export function dropTask(id: string, before?: () => void): boolean {
   }
   before?.();
   if (!setStatus(id, "dropped")) return false;
+  haptic("warning");
   toast(`„${shorten(task.title)}“ verworfen.`);
   return true;
 }
@@ -155,12 +157,14 @@ export function warnIfOpenChildren(id: string): void {
   toast(`Hinweis: ${open === 1 ? "Eine Unteraufgabe ist" : `${open} Unteraufgaben sind`} noch offen.`, "warning");
 }
 
-export function toggleDone(id: string): void {
+/** `feel: false` when the caller already played the haptic (the check plays it on touch). */
+export function toggleDone(id: string, feel = true): void {
   const task = data.tasks[id];
   if (!task) return;
   const prev = task.status;
   const next: TaskStatus = prev === "done" ? "open" : "done";
   if (!setStatus(id, next)) return;
+  if (feel) haptic(next === "done" ? "success" : "tick");
   // Done is the common case and easy to hit by mistake: one tap takes it back.
   if (next === "done") askToast(`„${shorten(task.title)}“ erledigt`, [{ label: "Rückgängig", run: () => void setStatus(id, prev) }], 6000);
   else toast(`„${shorten(task.title)}“ → ${STATUS_LABELS[next]}`);

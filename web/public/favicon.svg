@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- Zunder mark (Mono): a single-line flame on an ink square. Same artwork as web/src/components/Logo.tsx. -->
   <rect width="64" height="64" rx="12" fill="#0a0a0a"/>
-  <path fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" d="M33 11c2 9 13 14 13 27a14 14 0 0 1-28 0c0-7 3.5-11.5 7.5-14.5.3 5 2.3 7.6 5 8.6C29 23.5 30 16.5 33 11Z"/>
+  <path transform="translate(-6.4 -6.4) scale(1.2)" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linejoin="round" d="M33 11c2 9 13 14 13 27a14 14 0 0 1-28 0c0-7 3.5-11.5 7.5-14.5.3 5 2.3 7.6 5 8.6C29 23.5 30 16.5 33 11Z"/>
 </svg>

@@ -3,6 +3,7 @@
 // `data-task-id`, `data-area-id`, `data-project-id` or `data-comment-id`.
 // Text fields, the editor and selected text keep the system's own menu (copy, paste).
 
+import { haptic } from "../platform/haptics";
 import { localDate } from "../sync/dates";
 import { showContextMenu, type MenuEntry } from "./menu";
 import { areaMenuItems, commentMenuItems, projectMenuItems } from "./structure-menu";
@@ -90,7 +91,7 @@ export function installContextMenu(): () => void {
         press = null;
         if (!at.el.isConnected || !open(at.el, at.x, at.y)) return;
         pressed = true;
-        navigator.vibrate?.(10);
+        haptic("impact");
       }, LONG_PRESS_MS),
     };
   };

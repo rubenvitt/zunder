@@ -2,6 +2,7 @@
 // the current tab; a thumb can slide over the bar, the line follows, and letting go switches.
 
 import { createSignal, For, onCleanup, Show } from "solid-js";
+import { haptic } from "../platform/haptics";
 import { Icon, type IconName } from "./Icon";
 import type { ViewName } from "../state/router";
 
@@ -49,7 +50,9 @@ export function TabBar(props: {
     }
     setMoreOpen(false);
     const item = props.primary[index];
-    if (item) props.onSelect(item.view);
+    if (!item) return;
+    if (item.view !== props.current) haptic("select");
+    props.onSelect(item.view);
   };
 
   // ---- Sliding over the bar ----
@@ -72,7 +75,7 @@ export function TabBar(props: {
     setDragX(x);
     const index = indexAt(clientX);
     if (index !== dragIndex()) {
-      if (dragIndex() !== null) navigator.vibrate?.(6);
+      if (dragIndex() !== null) haptic("select");
       setDragIndex(index);
     }
   };

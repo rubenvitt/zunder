@@ -3,6 +3,7 @@
 // above it) for today; the rule is in sync/day-order, the writes in state/actions.
 
 import { createSignal, For, Show } from "solid-js";
+import { haptic } from "../platform/haptics";
 import type { Task } from "../sync/types";
 import { placeInToday } from "../state/actions";
 import { selectedId, setDetailId, setSelectedId } from "../state/ui";
@@ -65,6 +66,7 @@ export function createTodayDrag(items: () => Task[]) {
       if (!id || id === target?.id) return;
       const list = items();
       const anchor = target && list.some((t) => t.id === target.id) ? target : (list.find((t) => t.id !== id) ?? null);
+      haptic("tick");
       placeInToday(id, ...neighbours(list, id, anchor));
     },
   });
@@ -114,6 +116,7 @@ export function TodayOrder(props: TodayOrderProps) {
         d.end();
         if (!id) return;
         const anchor = rest[index] ?? null;
+        haptic("tick");
         placeInToday(id, ...neighbours(props.items, id, anchor, rest[rest.length - 1] ?? null));
       }}
     >
