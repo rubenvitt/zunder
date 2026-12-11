@@ -6,7 +6,8 @@ import { isClosed } from "../sync/derived";
 import { normalizeText as normalize } from "../sync/task-filter";
 import type { Location } from "../sync/types";
 import { locationLabel, STATUS_LABELS } from "../labels";
-import { isTauri } from "../platform/runtime";
+import { isTauri, openExternal } from "../platform/runtime";
+import { claudeTarget, copyTaskPrompt } from "../state/task-menu";
 import { navigate } from "../state/router";
 import { api, areaList, data, projectList, taskIndex } from "../state/store";
 import { canHandBack } from "../state/actions";
@@ -109,8 +110,18 @@ export function CommandPalette(props: { request: PaletteRequest }) {
     // "Zurückgeben" for the open (or selected) task, only while it is Rauch (contract 5.1).
     const current = data.tasks[detailId() ?? selectedId() ?? ""];
     const handBack = current && canHandBack(current) ? [go(`Zurückgeben: ${current.title}`, () => setHandBackRequest({ taskId: current.id }), "user", { detail: "Rauch" })] : [];
+    // Handing the open (or selected) task to an agent.
+    const handoff: Item[] = [];
+    if (current) {
+      const claude = claudeTarget(current);
+      handoff.push(
+        go(`Als Prompt kopieren: ${current.title}`, () => copyTaskPrompt(current), "copy"),
+        go(`${claude.label}: ${current.title}`, () => openExternal(claude.url), "external", { detail: "Claude" }),
+      );
+    }
     return [
       ...handBack,
+      ...handoff,
       go("Neue Aufgabe", () => setCaptureOpen(true), "plus", { keys: "n" }),
       go("Gehe zu Heute", () => navigate({ view: "heute" }), "sun", { keys: "g h" }),
       go("Gehe zu Inbox", () => navigate({ view: "inbox" }), "inbox", { keys: "g i" }),

@@ -7,10 +7,30 @@ import { deferDay, offersNextWeek } from "../sync/defer";
 import { WEIGHTS, type JsonValue, type Task, type TaskStatus, type Weight } from "../sync/types";
 import { boardStatuses, locationLabel, PLAN_FOR_TODAY, REMOVE_FROM_TODAY, STATUS_LABELS, WEIGHT_HINTS, WEIGHT_LABELS } from "../labels";
 import { taskUrl } from "../components/TaskLinks";
+import { plainExcerpt, sessionUrlOf } from "../sync/feedback";
+import { openExternal } from "../platform/runtime";
 import { clearDue, deferTask, deleteTask, dependentsCount, dropTask, isInToday, moveTask, planForToday, removeFromToday, setStatus, shorten, updateTask } from "./actions";
 import type { MenuEntry } from "./menu";
 import { data, now, taskIndex } from "./store";
 import { copyTaskId, copyText, detailId, openTask, pickLocation, selectedId, setDetailId, setSelectedId, toast } from "./ui";
+
+/** The text that hands a task to an agent: what to read in Zunder, then title and a short description. */
+export function taskPrompt(task: Task): string {
+  const head = task.ref ? `Lies ${task.ref} über Zunder und mach dort weiter.` : `Lies die Zunder-Aufgabe ${task.id} und mach dort weiter.`;
+  const excerpt = task.description ? plainExcerpt(task.description) : "";
+  return [head, `„${task.title}“`, excerpt].filter(Boolean).join("\n\n");
+}
+
+export function copyTaskPrompt(task: Task): void {
+  copyText(taskPrompt(task), "Prompt kopiert");
+}
+
+/** The agent's chat if one is known (own or an ancestor's), else a new Claude chat with the prompt. */
+export function claudeTarget(task: Task): { label: string; url: string } {
+  const session = sessionUrlOf(task, (t) => (t.parent_id ? data.tasks[t.parent_id] : undefined));
+  if (session) return { label: "Zur Sitzung", url: session };
+  return { label: "In Claude öffnen", url: `https://claude.ai/new?q=${encodeURIComponent(taskPrompt(task))}` };
+}
 
 /** Sets the status the way the check button and the detail do (dropping asks for a series). */
 function changeStatus(task: Task, status: TaskStatus): void {
@@ -81,6 +101,7 @@ export function taskMenuItems(task: Task, today: string): MenuEntry[] {
   const dueDate = parseDue(task.due)?.date ?? null;
   const tomorrow = deferDay("tomorrow", today);
   const nextWeek = deferDay("next_week", today);
+  const claude = claudeTarget(task);
 
   const dueItems: MenuEntry[] = [
     { kind: "item", label: "Heute", checked: dueDate === today, run: () => setDueDay(task, today) },
@@ -149,6 +170,9 @@ export function taskMenuItems(task: Task, today: string): MenuEntry[] {
   items.push(
     { kind: "item", label: "ID kopieren", hint: task.ref ? undefined : "y", run: () => copyTaskId({ id: task.id, ref: null }) },
     { kind: "item", label: "Link kopieren", run: () => copyText(taskUrl(task), "Link kopiert") },
+    { kind: "separator" },
+    { kind: "item", label: "Als Prompt kopieren", run: () => copyTaskPrompt(task) },
+    { kind: "item", label: claude.label, run: () => openExternal(claude.url) },
     { kind: "separator" },
     { kind: "item", label: "Löschen …", danger: true, run: () => removeTask(task) },
   );

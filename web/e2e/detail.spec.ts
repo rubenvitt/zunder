@@ -462,3 +462,29 @@ test("Bewusst ohne Fälligkeit: Markierung setzen, entfernen und durch ein Datum
     return [fields.due, fields.undated_ack];
   }).toEqual(["2030-01-15", null]);
 });
+
+test("Als Prompt kopieren: Detail und Befehlspalette, Chat-Link statt neuem Chat", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  const s = suffix();
+  const seeder = new Seeder();
+  const id = seeder.task(`Übergabe ${s}`, { location: { kind: "loose" }, description: "Den **Export** fertig machen." });
+  seeder.task(`Mit Sitzung ${s}`, { location: { kind: "loose" }, session_url: "https://claude.ai/code/session_x" });
+  await seeder.push(page);
+  await openLoose(page, `Übergabe ${s}`);
+
+  const prompt = `Lies die Zunder-Aufgabe ${id} und mach dort weiter.\n\n„Übergabe ${s}“\n\nDen Export fertig machen.`;
+  await detail(page).getByRole("button", { name: "Als Prompt kopieren" }).click();
+  await expect.poll(clipboard).toBe(prompt);
+
+  await page.evaluate(() => navigator.clipboard.writeText(""));
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("Als Prompt");
+  await page.keyboard.press("Enter");
+  await expect.poll(clipboard).toBe(prompt);
+
+  // Without a chat link a new Claude chat; with one, the agent's session.
+  await expect(detail(page).getByRole("button", { name: "In Claude öffnen" })).toBeVisible();
+  await openLoose(page, `Mit Sitzung ${s}`);
+  await expect(detail(page).getByRole("button", { name: "Zur Sitzung" })).toBeVisible();
+});
