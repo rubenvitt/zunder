@@ -57,6 +57,8 @@ import { effectiveGoal } from "../sync/planning";
 import { dueCountOn } from "../state/selectors";
 import { copyTaskId, copyText, detailWide, pickLocation, pickTask, selectedId, setDetailId, setDetailWide, setDetailWidth, setHandBackRequest, setSelectedId } from "../state/ui";
 import { waitingNames } from "../sync/handback";
+import { claudeTarget, copyTaskPrompt } from "../state/task-menu";
+import { openExternal } from "../platform/runtime";
 import { FeedbackPanel } from "./Feedback";
 import { TextField } from "./Fields";
 import { Icon, type IconName } from "./Icon";
@@ -730,6 +732,12 @@ function DetailBody(props: { task: Task; onMount: () => void }) {
             <span>Geändert {hlcLabel(t().updated_hlc)}</span>
             <button class="link-button" title="Dauerhaften Link zu dieser Aufgabe kopieren (z. B. für den Vault)" onClick={() => copyText(taskUrl(t()), "Link kopiert")}>
               Link kopieren
+            </button>
+            <button class="link-button" title="Kennung, Titel und Kurzbeschreibung für einen Agenten kopieren" onClick={() => copyTaskPrompt(t())}>
+              Als Prompt kopieren
+            </button>
+            <button class="link-button" onClick={() => openExternal(claudeTarget(t()).url)}>
+              {claudeTarget(t()).label}
             </button>
             <Show when={t().ref}>
               <button class="link-button" title="ID der Aufgabe kopieren" onClick={() => copyTaskId({ id: t().id, ref: null })}>
