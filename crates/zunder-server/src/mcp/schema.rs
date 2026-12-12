@@ -574,6 +574,33 @@ fn task_fields(nullable: bool) -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// `description_patch`/`plan_patch` of update_task (ZUN-69).
+fn text_patch(field: &str) -> Value {
+    json!({
+        "type": "array",
+        "minItems": 1,
+        "description": format!(
+            "Ändert {field} gezielt statt ganz: Schritte nacheinander auf den aktuellen Stand \
+             angewandt, gespeichert nur, wenn alle greifen. replace ersetzt old (muss genau \
+             einmal vorkommen) durch new; append hängt text als neuen Absatz an. Verfehlt ein \
+             Anker, kommt der Fehler patch_miss und nichts ändert sich. Nicht zusammen mit \
+             {field} im selben Aufruf. Bevorzugen, wenn nur ein Teil sich ändert (etwa \
+             „## Notizen“ anhängen)."
+        ),
+        "items": {
+            "type": "object",
+            "properties": {
+                "op": {"type": "string", "enum": ["replace", "append"]},
+                "old": {"type": "string", "minLength": 1, "description": "Nur replace: der zu ersetzende Text, genau so wie er jetzt dasteht."},
+                "new": {"type": "string", "description": "Nur replace: der neue Text (leer löscht old)."},
+                "text": {"type": "string", "description": "Nur append: der anzuhängende Text."},
+            },
+            "required": ["op"],
+            "additionalProperties": false,
+        },
+    })
+}
+
 fn with(
     mut base: Vec<(&'static str, Value)>,
     more: Vec<(&'static str, Value)>,
@@ -908,6 +935,8 @@ pub fn definitions() -> Vec<ToolDef> {
                                 "force",
                                 boolean("Aufgabe trotz offener Unteraufgaben schließen (Standard false). Nur nach der Warnung open_subtasks und bewusst setzen."),
                             ),
+                            ("description_patch", text_patch("description")),
+                            ("plan_patch", text_patch("plan")),
                         ],
                     ),
                 ),

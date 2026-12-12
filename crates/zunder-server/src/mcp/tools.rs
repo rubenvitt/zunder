@@ -1095,11 +1095,12 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
         fields.push((ft::DEFERRALS, value));
     }
     let blockers = args.task_links(ft::BLOCKED_BY)?;
+    let patches = text_patches(args, &fields)?;
     let force = args.bool("force")?.unwrap_or(false);
     let question = structured_question(args, &fields)?;
     with_default_summary(&mut fields, question.as_ref());
     let author = default_author(&source);
-    if fields.is_empty() && blockers.is_none() {
+    if fields.is_empty() && blockers.is_none() && patches.is_empty() {
         return Err(invalid("Keine Änderung angegeben."));
     }
     let closes = status_given(&fields).is_some_and(TaskStatus::is_closed);
@@ -1132,6 +1133,20 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
                     let watched = (closes
                         && (task.recurrence.is_some() || recurrence_given(&fields)))
                     .then(|| successors(state, id));
+                    for (field, ops) in &patches {
+                        let current = if *field == ft::PLAN {
+                            &task.plan
+                        } else {
+                            &task.description
+                        };
+                        let text = apply_patch(field, current.as_deref().unwrap_or(""), ops)?;
+                        let value = if text.is_empty() {
+                            Value::Null
+                        } else {
+                            Value::String(text)
+                        };
+                        fields.push((field, value));
+                    }
                     match blockers {
                         None => {}
                         Some(None) => fields.push((ft::BLOCKED_BY, Value::Null)),
@@ -1172,6 +1187,108 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
         result["answer_wait"] = to_json(&app.issue_answer_token(user_id, id).await?)?;
     }
     Ok(result)
+}
+
+/// One step of `description_patch`/`plan_patch` (ZUN-69).
+#[derive(Debug, PartialEq)]
+enum PatchOp {
+    Replace { old: String, new: String },
+    Append(String),
+}
+
+/// `description_patch` and `plan_patch` of update_task, each with the field it
+/// writes. Refused next to the whole field in the same call.
+fn text_patches(
+    args: &Args,
+    fields: &[(&'static str, Value)],
+) -> AppResult<Vec<(&'static str, Vec<PatchOp>)>> {
+    let mut patches = Vec::new();
+    for (key, field) in [
+        ("description_patch", ft::DESCRIPTION),
+        ("plan_patch", ft::PLAN),
+    ] {
+        if args.value(key).is_none() {
+            continue;
+        }
+        if fields.iter().any(|(k, _)| *k == field) {
+            return Err(invalid(format!(
+                "„{key}“ und „{field}“ gehen nicht im selben Aufruf."
+            )));
+        }
+        let items = args.objects(key)?;
+        if items.is_empty() {
+            return Err(invalid(format!("„{key}“ darf nicht leer sein.")));
+        }
+        let ops = items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                let n = i + 1;
+                let text = |k: &str| -> AppResult<String> {
+                    item.str(k)?
+                        .map(str::to_owned)
+                        .ok_or_else(|| invalid(format!("Schritt {n} von „{key}“ braucht „{k}“.")))
+                };
+                match item.str("op")? {
+                    Some("replace") => {
+                        item.check(["op", "old", "new"], ["op", "old", "new"])?;
+                        let old = text("old")?;
+                        if old.is_empty() {
+                            return Err(invalid(format!(
+                                "„old“ in Schritt {n} von „{key}“ darf nicht leer sein."
+                            )));
+                        }
+                        Ok(PatchOp::Replace {
+                            old,
+                            new: text("new")?,
+                        })
+                    }
+                    Some("append") => {
+                        item.check(["op", "text"], ["op", "text"])?;
+                        Ok(PatchOp::Append(text("text")?))
+                    }
+                    _ => Err(invalid(format!(
+                        "Schritt {n} von „{key}“: „op“ muss replace oder append sein."
+                    ))),
+                }
+            })
+            .collect::<AppResult<Vec<_>>>()?;
+        patches.push((field, ops));
+    }
+    Ok(patches)
+}
+
+/// Applies the steps in order to the current text; a missed anchor fails the
+/// whole call. `append` starts a new paragraph unless the text is empty.
+fn apply_patch(field: &str, current: &str, ops: &[PatchOp]) -> AppResult<String> {
+    let mut text = current.to_owned();
+    for (i, op) in ops.iter().enumerate() {
+        match op {
+            PatchOp::Replace { old, new } => {
+                let count = text.matches(old.as_str()).count();
+                if count != 1 {
+                    return Err(AppError::BadRequest {
+                        code: "patch_miss",
+                        message: format!(
+                            "Schritt {} für „{field}“: „old“ kommt {count}-mal vor statt genau \
+                             einmal, es wurde nichts geändert. Lies die Aufgabe neu und \
+                             verankere auf Text, der wirklich da ist.",
+                            i + 1
+                        ),
+                    });
+                }
+                text = text.replacen(old.as_str(), new, 1);
+            }
+            PatchOp::Append(more) => {
+                text = if text.trim().is_empty() {
+                    more.clone()
+                } else {
+                    format!("{}\n\n{more}", text.trim_end())
+                };
+            }
+        }
+    }
+    Ok(text)
 }
 
 /// Where `defer_task` puts the task (`until`, default tomorrow).

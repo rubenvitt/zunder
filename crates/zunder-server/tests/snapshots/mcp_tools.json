@@ -787,6 +787,40 @@
             "null"
           ]
         },
+        "description_patch": {
+          "description": "Ändert description gezielt statt ganz: Schritte nacheinander auf den aktuellen Stand angewandt, gespeichert nur, wenn alle greifen. replace ersetzt old (muss genau einmal vorkommen) durch new; append hängt text als neuen Absatz an. Verfehlt ein Anker, kommt der Fehler patch_miss und nichts ändert sich. Nicht zusammen mit description im selben Aufruf. Bevorzugen, wenn nur ein Teil sich ändert (etwa „## Notizen“ anhängen).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "new": {
+                "description": "Nur replace: der neue Text (leer löscht old).",
+                "type": "string"
+              },
+              "old": {
+                "description": "Nur replace: der zu ersetzende Text, genau so wie er jetzt dasteht.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "replace",
+                  "append"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "description": "Nur append: der anzuhängende Text.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
         "due": {
           "description": "Fälligkeit: Datum JJJJ-MM-TT oder RFC-3339-Zeitpunkt mit Offset. null entfernt den Wert.",
           "type": [
@@ -870,6 +904,40 @@
             "string",
             "null"
           ]
+        },
+        "plan_patch": {
+          "description": "Ändert plan gezielt statt ganz: Schritte nacheinander auf den aktuellen Stand angewandt, gespeichert nur, wenn alle greifen. replace ersetzt old (muss genau einmal vorkommen) durch new; append hängt text als neuen Absatz an. Verfehlt ein Anker, kommt der Fehler patch_miss und nichts ändert sich. Nicht zusammen mit plan im selben Aufruf. Bevorzugen, wenn nur ein Teil sich ändert (etwa „## Notizen“ anhängen).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "new": {
+                "description": "Nur replace: der neue Text (leer löscht old).",
+                "type": "string"
+              },
+              "old": {
+                "description": "Nur replace: der zu ersetzende Text, genau so wie er jetzt dasteht.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "replace",
+                  "append"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "description": "Nur append: der anzuhängende Text.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
         },
         "planned_on": {
           "description": "Tag, für den die Aufgabe eingeplant ist (JJJJ-MM-TT). Den ganzen Tag legt plan_day fest; einzeln setzen nur in Ausnahmen. null entfernt den Wert.",
