@@ -1,8 +1,4 @@
-//! End-to-    // Plus the server's op recording the origin (`source`).
-    assert_eq!(history.len(), ops.len() + 1);
-    assert!(history
-        .iter()
-        .all(|e| e.source == "api:bootstrap" || e.op.field == "source"));nd sync against the real `zunder-server` binary.
+//! End-to-end sync against the real `zunder-server` binary.
 //!
 //! Ignored by default because it needs a built server:
 //!
@@ -286,8 +282,11 @@ async fn history_and_flames_with_the_api_token() {
     // The commands `task_history`, `flame_start` and `flame_stop` use this client.
     let client = syncer.client(&phone).unwrap();
     let history = client.task_history(task).await.unwrap();
-    assert_eq!(history.len(), ops.len());
-    assert!(history.iter().all(|e| e.source == "api:bootstrap"));
+    // Plus the server's op recording the origin (`source`).
+    assert_eq!(history.len(), ops.len() + 1);
+    assert!(history
+        .iter()
+        .all(|e| e.source == "api:bootstrap" || e.op.field == "source"));
     assert!(history.iter().any(|e| e.op.field == "title"));
 
     let outcome = client.flame(task, FlameAction::Start).await.unwrap();

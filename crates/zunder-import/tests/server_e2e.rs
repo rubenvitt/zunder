@@ -187,12 +187,14 @@ async fn import_cli_against_real_server() {
         .unwrap();
     assert_eq!(tax.status, TaskStatus::InProgress);
     assert_eq!(tax.rank.as_deref(), Some("0000000000002.500000"));
+    assert_eq!(tax.source.as_deref(), Some("import"));
 
-    // Source label of token pushes: api:<token-name>, node `import`.
+    // Source label of token pushes: api:<token-name>, node `import`
+    // (besides the server's own op recording the origin).
     let history = get_json(&server, &token, &format!("/api/tasks/{}/history", tax.id)).await;
     let entries = history.as_array().unwrap();
     assert!(!entries.is_empty());
-    for entry in entries {
+    for entry in entries.iter().filter(|e| e["op"]["field"] != "source") {
         assert_eq!(entry["source"], "api:import");
         assert!(entry["op"]["hlc"].as_str().unwrap().ends_with(":import"));
         assert!(entry["received_at"].as_str().is_some());
