@@ -75,7 +75,7 @@ haben; ihre Aufgaben bekommen dann vom Server eine feste Kennung (ref, ZUN-1, ZU
 Verschieben bleibt. IDs von Bereichen und Projekten liefert list_structure (die ID ist die zunder_id im Vault). \
 Dev-Modus: claim_task reserviert eine Aufgabe mit Ablaufzeit, plan, branch und pr_url halten \
 Ergebnisse fest, weitere PRs (etwa in anderen Repos) stehen in pr_urls; Zwischenstände gehören als Kommentar an die Aufgabe (add_comment), nicht in die \
-Beschreibung. Wartet ein Agent auf eine Antwort des Menschen (Frage, Entscheidung, Freigabe eines \
+Beschreibung; Teile von Beschreibung oder Plan ändert update_task mit description_patch/plan_patch, statt das ganze Feld neu zu schreiben. Wartet ein Agent auf eine Antwort des Menschen (Frage, Entscheidung, Freigabe eines \
 Entwurfs), setzt er feedback (Oberfläche: „Rückfrage“). Strukturierte Rückfrage bevorzugen, sobald \
 es greifbare Optionen gibt: update_task (oder create_task) mit status: feedback und questions (1–4 \
 Fragen mit je 2–6 Optionen, optional eine empfohlen) und optional context (Begründung, Markdown); der Server \

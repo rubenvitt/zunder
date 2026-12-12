@@ -3229,6 +3229,79 @@ async fn update_task_rejects_flame_log() {
         .is_empty());
 }
 
+#[tokio::test]
+async fn update_task_patches_description_and_plan() {
+    let (s, t) = setup().await;
+    let id = create(
+        &s,
+        &t,
+        json!({"title": "A", "description": "## Kontext\nalt\n\n## Zu tun\n- eins", "plan": "Stand 1"}),
+    )
+    .await;
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": id,
+            "description_patch": [
+                {"op": "replace", "old": "alt", "new": "neu"},
+                {"op": "append", "text": "## Notizen\n- 11.12.: ja"}
+            ],
+            "plan_patch": [{"op": "replace", "old": "Stand 1", "new": "Stand 2"}]}),
+    )
+    .await;
+    assert_eq!(
+        r["task"]["description"],
+        "## Kontext\nneu\n\n## Zu tun\n- eins\n\n## Notizen\n- 11.12.: ja"
+    );
+    assert_eq!(r["task"]["plan"], "Stand 2");
+
+    // A missed anchor (absent or ambiguous) writes nothing, not even the other steps.
+    for old in ["fehlt", "\n"] {
+        let (code, message) = mcp_err(
+            &s,
+            &t,
+            "update_task",
+            json!({"task_id": id, "title": "B",
+                "plan_patch": [{"op": "append", "text": "mehr"}],
+                "description_patch": [{"op": "replace", "old": old, "new": "x"}]}),
+        )
+        .await;
+        assert_eq!(code, "patch_miss");
+        assert!(message.contains("Lies die Aufgabe neu"), "{message}");
+    }
+    let task = task_json(&s, &t, &id).await;
+    assert_eq!(task["title"], "A");
+    assert_eq!(task["plan"], "Stand 2");
+
+    // Not next to the whole field, and append onto an empty field.
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": id, "plan": "x", "plan_patch": [{"op": "append", "text": "y"}]}),
+    )
+    .await;
+    assert_eq!(code, "invalid_arguments");
+    let other = create(&s, &t, json!({"title": "C"})).await;
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": other, "plan_patch": [{"op": "append", "text": "erst"}]}),
+    )
+    .await;
+    assert_eq!(r["task"]["plan"], "erst");
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": other, "plan_patch": [{"op": "replace", "old": "erst"}]}),
+    )
+    .await;
+    assert_eq!(code, "invalid_arguments");
+}
+
 // ----- structured questions (ask) --------------------------------------------------------
 
 /// A task in the dev project of [`structure`].
