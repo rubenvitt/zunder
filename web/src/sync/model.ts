@@ -179,6 +179,7 @@ export function toTask(e: EntityState): Task {
     day_rank: str(value(e, "day_rank")),
     flame_log: flameLog(value(e, "flame_log")),
     ref: str(value(e, "ref")),
+    source: str(value(e, "source")),
     status_hlc: e.fields.status?.hlc ?? min,
   };
 }

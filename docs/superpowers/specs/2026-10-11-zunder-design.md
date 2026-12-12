@@ -57,6 +57,7 @@ Erfolgskriterien:
 | `phoenix` | optional: Rolle (`feuer_schritt` oder `flamme`) und Feuer-Kennung (z. B. `2026-W45`) |
 | `recurrence` | optional: Rhythmus einer wiederkehrenden Aufgabe (alle n Tage, Wochen, Monate oder Jahre; ab Fälligkeit oder ab Erledigung), siehe „Rhythmen“ |
 | `recurrence_prev` | nur vom Server: die Vorgängerin in einer Serie |
+| `source` | nur vom Server: welcher Client die Aufgabe angelegt hat (Zunder, Claude, ein Eingang); einmal beim Anlegen festgehalten, im Detail als „Erstellt … über …“ |
 | `goal_id` | optional: das Ziel, dem die Aufgabe dient (Entität `goal`); Unteraufgaben zählen für das Ziel ihrer Wurzelaufgabe. Entwurf [2026-11-23](2026-11-23-ziele-heute-logbuch-design.md), Vertrag 2.4 |
 | `planned_on` | optional: der Tag, für den die Aufgabe in Heute eingeplant ist (Entwurf 2026-11-23, 5) |
 | `day_rank` | optional: Reihenfolge innerhalb des geplanten Tages, unabhängig von `rank` (Entwurf 2026-11-23, 5) |

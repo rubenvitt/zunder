@@ -112,6 +112,9 @@ pub struct TaskView {
     pub recurrence: Option<Recurrence>,
     /// The previous instance of the series (written by the server only).
     pub recurrence_prev: Option<Id>,
+    /// Which client created the task (written by the server only; `null`
+    /// until recorded).
+    pub source: Option<String>,
     pub claimed_by: Option<String>,
     pub claim_expires_at: Option<String>,
     /// Whether the claim is still valid (`claimed_by` set and not expired).
@@ -337,6 +340,7 @@ impl TaskView {
             waiting_on: task.waiting_on,
             recurrence: task.recurrence,
             recurrence_prev: task.recurrence_prev,
+            source: task.source,
             claimed_by: task.claimed_by,
             plan: task.plan,
             branch: task.branch,

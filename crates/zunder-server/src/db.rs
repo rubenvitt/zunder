@@ -565,6 +565,17 @@ pub fn entity_history(
     history_rows(rows)
 }
 
+/// Source label of the first operation on a task (who created it).
+pub fn first_op_source(conn: &Connection, owner: Uuid, task: Id) -> anyhow::Result<Option<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT source FROM ops WHERE owner_id = ?1 AND entity_id = ?2 AND entity = 'task'
+         ORDER BY seq LIMIT 1",
+    )?;
+    Ok(stmt
+        .query_row(params![owner.to_string(), task.to_string()], |r| r.get(0))
+        .optional()?)
+}
+
 /// All `flame_started_at` / `flame_ended_at` operations of all tasks in log
 /// order (for the one-time `flame_log` backfill).
 pub fn flame_ops(conn: &Connection, owner: Uuid) -> anyhow::Result<Vec<HistoryRow>> {

@@ -1450,3 +1450,26 @@ fn flame_log_is_written_by_the_server_only() {
         RejectCode::InvalidValue,
     );
 }
+
+#[test]
+fn source_is_written_by_the_server_only() {
+    let (state, ids) = fixture();
+    for value in [json!("Zunder"), Value::Null] {
+        let ops = batch(|b| {
+            b.set_task(ids.inbox_task, "source", value.clone());
+        });
+        let outcome = push(&state, &ops);
+        assert_all_rejected(&outcome, &ops, RejectCode::InvalidValue);
+        assert!(outcome.rejected[0].message.contains("Server"));
+    }
+    let ops = batch(|b| {
+        b.set_task(ids.inbox_task, "source", "Claude");
+    });
+    let outcome = validate_push_as(&state, &ops, NOW, Author::Server);
+    assert_accepted(&outcome);
+    let state = applied(state, &outcome);
+    assert_eq!(
+        state.task(ids.inbox_task).unwrap().source.as_deref(),
+        Some("Claude")
+    );
+}

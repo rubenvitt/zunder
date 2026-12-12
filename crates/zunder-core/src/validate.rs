@@ -432,6 +432,9 @@ fn check_op(
             fields::task::FLAME_LOG => Some(
                 "Die Flammen-Historie („flame_log“) schreibt nur der Server, wenn eine Flamme endet.",
             ),
+            fields::task::SOURCE => Some(
+                "Die Herkunft („source“) hält der Server fest, wenn die Aufgabe angelegt wird.",
+            ),
             _ => None,
         };
         if let Some(message) = reserved {
