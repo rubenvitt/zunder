@@ -149,6 +149,7 @@ export const TASK_FIELDS = [
   "day_rank",
   "flame_log",
   "ref",
+  "source",
   "deleted",
 ] as const;
 
@@ -263,6 +264,8 @@ export interface Task extends EntityMeta {
   flame_log: FlameInterval[];
   /** Reference such as `ZUN-42`, assigned by the server (never by a client). */
   ref: string | null;
+  /** Which client created the task (Zunder, Claude, an intake channel); written by the server only. */
+  source: string | null;
   /** HLC of the winning status op, or created_hlc when the status was never set. */
   status_hlc: Hlc;
 }

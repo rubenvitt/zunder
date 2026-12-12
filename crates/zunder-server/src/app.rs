@@ -100,6 +100,42 @@ fn author_of(source: &Source) -> Author {
     }
 }
 
+/// Display name of the client behind a stored source label, for the
+/// `source` of a task: the token name or OAuth client (`mcp:oauth:Claude` →
+/// `Claude`), the intake channel, and „Zunder“ for the web UI, the app and
+/// the server itself.
+pub(crate) fn source_name(label: &str) -> String {
+    match label.split_once(':') {
+        // MCP from a browser session is the web UI too.
+        Some(("mcp", "web")) | Some(("app", _)) | None => "Zunder".into(),
+        Some(("api" | "mcp" | "intake", name)) => {
+            name.strip_prefix("oauth:").unwrap_or(name).to_owned()
+        }
+        Some(_) => label.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod source_name_tests {
+    use super::source_name;
+
+    #[test]
+    fn names_the_client() {
+        for (label, name) in [
+            ("web", "Zunder"),
+            ("server", "Zunder"),
+            ("app:Rubens Mac", "Zunder"),
+            ("mcp:web", "Zunder"),
+            ("mcp:oauth:Claude", "Claude"),
+            ("mcp:Funke", "Funke"),
+            ("api:Vault Cockpit", "Vault Cockpit"),
+            ("intake:iuk-suite", "iuk-suite"),
+        ] {
+            assert_eq!(source_name(label), name, "{label}");
+        }
+    }
+}
+
 impl Source {
     pub fn label(&self) -> String {
         match self {
@@ -552,6 +588,9 @@ impl App {
             let mut writer = lock(&inner.writer);
             let Writer { conn, clock } = &mut *writer;
             inner.assign_refs(conn, clock, Scope::All)?;
+            // Origins of tasks from before `source` existed (once; later
+            // starts find nothing missing).
+            inner.assign_sources(conn, clock, Scope::All)?;
         }
         Ok(app)
     }
@@ -1975,6 +2014,11 @@ impl Inner {
             if let Err(e) = self.assign_refs(conn, clock, Scope::Ops(&outcome.new_ops)) {
                 tracing::error!(error = %e, "assigning task references failed");
             }
+            // Likewise: the next push touching the task or the next start
+            // records it.
+            if let Err(e) = self.assign_sources(conn, clock, Scope::Ops(&outcome.new_ops)) {
+                tracing::error!(error = %e, "recording task sources failed");
+            }
             // Likewise: a failure leaves the status as the push set it.
             if let Err(e) = self.follow_blockers(conn, clock, &blocking) {
                 tracing::error!(error = %e, "updating blocked tasks failed");
@@ -2026,6 +2070,59 @@ impl Inner {
         let n = db::delete_ask_attachments_of(conn, self.owner_id, &released)?;
         tracing::info!(deleted = n, "attachments of answered questions deleted");
         Ok(n)
+    }
+
+    /// Records the origin (`source`) of every live task in `scope` that has
+    /// none yet, from the source of its first operation in the log, as the
+    /// server's own push. Covers new tasks after a push and, with
+    /// [`Scope::All`] at startup, tasks from before the field existed. Must
+    /// be called with the writer lock held.
+    fn assign_sources(
+        &self,
+        conn: &mut Connection,
+        clock: &mut Clock,
+        scope: Scope<'_>,
+    ) -> AppResult<()> {
+        let now = system_time_ms();
+        let validated = {
+            let mat = self.read_materialized();
+            let pending: Vec<Id> = match scope {
+                Scope::All => mat
+                    .state
+                    .entities_of(EntityKind::Task)
+                    .map(|e| e.id())
+                    .collect(),
+                Scope::Ops(ops) => ops
+                    .iter()
+                    .filter(|op| op.entity == EntityKind::Task)
+                    .map(|op| op.entity_id)
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect(),
+            };
+            let mut batch = OpBatch::new(clock, now);
+            for id in pending {
+                let missing = mat
+                    .state
+                    .live_entity(EntityKind::Task, id)
+                    .is_some_and(|t| t.value(fields::task::SOURCE).is_none());
+                if !missing {
+                    continue;
+                }
+                if let Some(label) = db::first_op_source(conn, self.owner_id, id)? {
+                    batch.set_task(id, fields::task::SOURCE, source_name(&label));
+                }
+            }
+            if batch.ops().is_empty() {
+                return Ok(());
+            }
+            Validated::by(&mat, batch.ops(), now, Author::Server)
+        };
+        for r in &validated.outcome.rejected {
+            tracing::error!(op_id = %r.op_id, code = r.code.as_str(), message = %r.message, "task source rejected");
+        }
+        self.persist(conn, clock, validated, &Source::Server, None, false, None)?;
+        Ok(())
     }
 
     /// Gives every task in `scope` that lies in a project with a key its

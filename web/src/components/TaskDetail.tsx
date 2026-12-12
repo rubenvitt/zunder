@@ -728,7 +728,10 @@ function DetailBody(props: { task: Task; onMount: () => void }) {
           <History taskId={t().id} version={t().updated_hlc} />
 
           <section class="detail-section detail-meta">
-            <span>Erstellt {hlcLabel(t().created_hlc)}</span>
+            <span title={t().source ? "Herkunft: welcher Client die Aufgabe angelegt hat" : undefined}>
+              Erstellt {hlcLabel(t().created_hlc)}
+              <Show when={t().source}> über {t().source}</Show>
+            </span>
             <span>Geändert {hlcLabel(t().updated_hlc)}</span>
             <button class="link-button" title="Dauerhaften Link zu dieser Aufgabe kopieren (z. B. für den Vault)" onClick={() => copyText(taskUrl(t()), "Link kopiert")}>
               Link kopieren

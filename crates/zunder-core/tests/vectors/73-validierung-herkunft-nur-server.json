@@ -1,0 +1,62 @@
+{
+  "name": "validierung-herkunft-nur-server",
+  "description": "source (Herkunft einer Aufgabe) hält nur der Server fest; ein Client-Push mit source (auch null) wird wie ref mit invalid_value abgelehnt, andere Aufgaben im selben Push bleiben angenommen.",
+  "kind": "validate",
+  "now_ms": 1760000101000,
+  "state": [
+    {
+      "op_id": "v000730000000f0000000001",
+      "entity": "task",
+      "entity_id": "v000730000000c0000000001",
+      "field": "title",
+      "value": "Von Claude angelegt",
+      "hlc": "1760000000001:00000:seed"
+    },
+    {
+      "op_id": "v000730000000f0000000002",
+      "entity": "task",
+      "entity_id": "v000730000000c0000000001",
+      "field": "source",
+      "value": "Claude",
+      "hlc": "1760000000002:00000:server"
+    }
+  ],
+  "push": [
+    {
+      "op_id": "v000730000000f0000000003",
+      "entity": "task",
+      "entity_id": "v000730000000c0000000002",
+      "field": "title",
+      "value": "Neu im Browser",
+      "hlc": "1760000100001:00000:web-test"
+    },
+    {
+      "op_id": "v000730000000f0000000004",
+      "entity": "task",
+      "entity_id": "v000730000000c0000000002",
+      "field": "source",
+      "value": "Zunder",
+      "hlc": "1760000100002:00000:web-test"
+    },
+    {
+      "op_id": "v000730000000f0000000005",
+      "entity": "task",
+      "entity_id": "v000730000000c0000000001",
+      "field": "source",
+      "value": null,
+      "hlc": "1760000100003:00000:web-test"
+    },
+    {
+      "op_id": "v000730000000f0000000006",
+      "entity": "task",
+      "entity_id": "v000730000000c0000000003",
+      "field": "title",
+      "value": "Ohne Herkunft angelegt",
+      "hlc": "1760000100004:00000:web-test"
+    }
+  ],
+  "expected_rejected": {
+    "v000730000000c0000000002": "invalid_value",
+    "v000730000000c0000000001": "invalid_value"
+  }
+}

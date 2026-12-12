@@ -226,6 +226,7 @@ const SHAPES: Record<EntityKind, Record<string, Shape>> = {
     day_rank: "text",
     flame_log: "flame_log",
     ref: "task_ref",
+    source: "title",
     deleted: "bool",
   },
   comment: { task_id: "id", body: "body", author: "title", ask: "ask", answers: "answers", deleted: "bool" },
@@ -262,6 +263,7 @@ const FIELD_LABELS: Record<string, string> = {
   planned_on: "Geplant für (Datum JJJJ-MM-TT)",
   day_rank: "Reihenfolge am Tag",
   flame_log: `Flammen-Historie (Liste von Beginn und Ende, höchstens ${MAX_FLAME_LOG} Einträge)`,
+  source: "Herkunft",
   pr_url: "PR-Link (http(s)-URL)",
   pr_urls: `Weitere PRs (verschiedene http(s)-URLs, höchstens ${MAX_TASK_PR_URLS})`,
   session_url: "Chat-Link (http(s)-URL)",
@@ -874,6 +876,7 @@ const SERVER_ONLY = new Map<string, string>([
   ["ref", "Die Kennung („ref“) vergibt der Server, sobald die Aufgabe in einem Projekt mit Schlüssel liegt."],
   ["recurrence_prev", "Die Vorgängerin in einer Serie („recurrence_prev“) setzt nur der Server, wenn er die nächste Instanz anlegt."],
   ["flame_log", "Die Flammen-Historie („flame_log“) schreibt nur der Server, wenn eine Flamme endet."],
+  ["source", "Die Herkunft („source“) hält der Server fest, wenn die Aufgabe angelegt wird."],
 ]);
 
 /**

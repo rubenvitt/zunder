@@ -124,6 +124,10 @@ pub mod fields {
         /// Human-readable reference (`ZUN-42`). Assigned once by the server,
         /// never changed afterwards (see [`crate::numbering`]).
         pub const REF: &str = "ref";
+        /// Which client created the task, as a display name („Zunder“,
+        /// „Claude“, an intake channel). Written once by the server from the
+        /// first operation of the task, never changed afterwards.
+        pub const SOURCE: &str = "source";
         pub const DELETED: &str = super::DELETED;
         pub const ALL: &[&str] = &[
             TITLE,
@@ -163,6 +167,7 @@ pub mod fields {
             DAY_RANK,
             FLAME_LOG,
             REF,
+            SOURCE,
             DELETED,
         ];
         pub const REQUIRED: &[&str] = &[TITLE];
@@ -1047,6 +1052,8 @@ pub struct Task {
     /// Reference such as `ZUN-42`, once the server has assigned it.
     #[serde(rename = "ref")]
     pub reference: Option<String>,
+    /// Which client created the task, once the server has recorded it.
+    pub source: Option<String>,
     pub deleted: bool,
 }
 
@@ -1215,7 +1222,7 @@ fn shape_of(kind: EntityKind, field: &str) -> Option<Shape> {
             t::PR_URLS => Shape::HttpUrlList,
             t::ASK_SUMMARY => Shape::Summary,
             t::REF => Shape::TaskRef,
-            t::WAITING_ON => Shape::Title,
+            t::WAITING_ON | t::SOURCE => Shape::Title,
             t::PLANNED_ON => Shape::Date,
             t::FLAME_LOG => Shape::FlameLog,
             t::DESCRIPTION

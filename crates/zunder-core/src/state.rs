@@ -322,6 +322,7 @@ impl Entity {
             day_rank: self.string(f::DAY_RANK),
             flame_log: self.parsed(f::FLAME_LOG).unwrap_or_default(),
             reference: self.string(f::REF),
+            source: self.string(f::SOURCE),
             deleted: self.is_deleted(),
         })
     }

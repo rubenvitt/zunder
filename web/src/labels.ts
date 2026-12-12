@@ -217,6 +217,7 @@ export const FIELD_LABELS: Record<string, string> = {
   deferrals: "Aufschübe",
   waiting_on: "Wartet auf",
   ref: "Kennung",
+  source: "Herkunft",
   key: "Schlüssel",
   deleted: "Gelöscht",
   area_id: "Bereich",
