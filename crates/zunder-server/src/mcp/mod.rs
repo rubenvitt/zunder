@@ -17,8 +17,10 @@
 //!   name a supported version.
 //! - Tool failures are results with `isError: true` and a German message;
 //!   protocol failures are JSON-RPC errors.
+//! - Resources: only the MCP Apps task card ([`card`]).
 
 pub mod args;
+pub mod card;
 pub mod schema;
 pub mod tools;
 
@@ -52,6 +54,8 @@ pub mod codes {
     pub const INVALID_REQUEST: i64 = -32600;
     pub const METHOD_NOT_FOUND: i64 = -32601;
     pub const INVALID_PARAMS: i64 = -32602;
+    /// MCP: `resources/read` with an unknown URI.
+    pub const RESOURCE_NOT_FOUND: i64 = -32002;
 }
 
 const INSTRUCTIONS: &str = "Zunder ist eine persönliche Aufgabenverwaltung. \
@@ -363,7 +367,10 @@ async fn handle_request(
                 id,
                 json!({
                     "protocolVersion": version,
-                    "capabilities": {"tools": {"listChanged": false}},
+                    "capabilities": {
+                        "tools": {"listChanged": false},
+                        "resources": {"listChanged": false},
+                    },
                     "serverInfo": {
                         "name": "zunder",
                         "title": "Zunder",
@@ -375,6 +382,21 @@ async fn handle_request(
         }
         "ping" => rpc_result(id, json!({})),
         "tools/list" => rpc_result(id, tools::list()),
+        "resources/list" => rpc_result(id, card::list()),
+        "resources/templates/list" => rpc_result(id, json!({"resourceTemplates": []})),
+        "resources/read" => {
+            let Some(uri) = params.get("uri").and_then(Value::as_str) else {
+                return rpc_error(id, codes::INVALID_PARAMS, "params.uri fehlt");
+            };
+            match card::read(app.config(), uri) {
+                Some(result) => rpc_result(id, result),
+                None => rpc_error(
+                    id,
+                    codes::RESOURCE_NOT_FOUND,
+                    format!("Unbekannte Ressource: {uri}"),
+                ),
+            }
+        }
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return rpc_error(id, codes::INVALID_PARAMS, "params.name fehlt");

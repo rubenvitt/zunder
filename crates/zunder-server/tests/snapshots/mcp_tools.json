@@ -204,6 +204,11 @@
     "title": "Aufgaben filtern"
   },
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://zunder/task-card"
+      }
+    },
     "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
@@ -229,6 +234,11 @@
     "title": "Aufgabe lesen"
   },
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://zunder/task-card"
+      }
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
@@ -659,6 +669,11 @@
     "title": "Aufgabe anlegen"
   },
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://zunder/task-card"
+      }
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -2068,6 +2083,11 @@
     "title": "Ziel ändern"
   },
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://zunder/task-card"
+      }
+    },
     "annotations": {
       "destructiveHint": true,
       "idempotentHint": true,
