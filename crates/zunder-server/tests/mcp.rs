@@ -469,7 +469,10 @@ async fn create_get_update_with_history() {
 
     let history = mcp_ok(&s, &t, "get_task_history", json!({"task_id": id})).await;
     let entries = history["entries"].as_array().unwrap();
-    assert!(entries.iter().all(|e| e["source"] == "mcp:claude"));
+    // Besides the server recording the origin (`source`).
+    assert!(entries
+        .iter()
+        .all(|e| e["source"] == "mcp:claude" || e["field"] == "source"));
     assert!(entries.iter().any(|e| e["field"] == "title"));
     let limited = mcp_ok(
         &s,

@@ -1,4 +1,8 @@
-//! End-to-end sync against the real `zunder-server` binary.
+//! End-to-    // Plus the server's op recording the origin (`source`).
+    assert_eq!(history.len(), ops.len() + 1);
+    assert!(history
+        .iter()
+        .all(|e| e.source == "api:bootstrap" || e.op.field == "source"));nd sync against the real `zunder-server` binary.
 //!
 //! Ignored by default because it needs a built server:
 //!

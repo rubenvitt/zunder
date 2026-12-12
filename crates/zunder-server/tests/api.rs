@@ -86,7 +86,8 @@ async fn snapshot_is_encoded_per_accept_encoding() {
     assert_eq!(plain.header("content-encoding"), None);
     assert_eq!(plain.header("content-type"), Some("application/json"));
     let expected = plain.json();
-    assert_eq!(expected["cursor"], ops.len() as i64);
+    // The server's own op recording the origin (`source`) follows the push.
+    assert_eq!(expected["cursor"], ops.len() as i64 + 1);
 
     for (accept, coding) in [
         ("gzip, deflate, br", Some("br")),
@@ -132,9 +133,11 @@ async fn push_pull_snapshot() {
     assert_eq!(body["rejected"], json!([]));
     assert_eq!(body["warnings"], json!([]));
     assert_eq!(body["cursor"], ops.len() as i64);
+    // Then the server's own op recording the origin (`source`).
+    let len = ops.len() + 1;
 
     let snap = s.get("/api/snapshot", BOOT).await.json();
-    assert_eq!(snap["cursor"], ops.len() as i64);
+    assert_eq!(snap["cursor"], len as i64);
     let entities = snap["entities"].as_array().unwrap();
     assert_eq!(entities.len(), 1);
     let e = &entities[0];
@@ -144,23 +147,25 @@ async fn push_pull_snapshot() {
     assert_eq!(e["fields"]["title"]["value"], "Zahnarzt anrufen");
     assert_eq!(e["fields"]["title"]["op_id"], ops[0].op_id.to_string());
     assert_eq!(e["fields"]["status"]["value"], "open");
+    assert_eq!(e["fields"]["source"]["value"], "bootstrap");
 
     let pull = s.get("/api/sync/pull?since=0", BOOT).await.json();
     assert_eq!(pull["has_more"], false);
-    assert_eq!(pull["cursor"], ops.len() as i64);
+    assert_eq!(pull["cursor"], len as i64);
     let pulled = pull["ops"].as_array().unwrap();
-    assert_eq!(pulled.len(), ops.len());
+    assert_eq!(pulled.len(), len);
+    assert_eq!(pulled[ops.len()]["op"]["field"], "source");
     for (i, (entry, op)) in pulled.iter().zip(&ops).enumerate() {
         assert_eq!(entry["seq"], i as i64 + 1);
         assert_eq!(entry["op"], serde_json::to_value(op).unwrap());
     }
 
     let pull = s
-        .get(&format!("/api/sync/pull?since={}", ops.len()), BOOT)
+        .get(&format!("/api/sync/pull?since={len}"), BOOT)
         .await
         .json();
     assert_eq!(pull["ops"], json!([]));
-    assert_eq!(pull["cursor"], ops.len() as i64);
+    assert_eq!(pull["cursor"], len as i64);
     assert_eq!(pull["has_more"], false);
 }
 
@@ -172,9 +177,11 @@ async fn push_is_idempotent() {
     let again = s.push(BOOT, &ops).await.json();
     assert_eq!(again["accepted"], op_ids(&ops));
     assert_eq!(again["rejected"], json!([]));
-    assert_eq!(again["cursor"], first["cursor"]);
+    // The current cursor, past the server's `source` after the first push.
+    assert_eq!(again["cursor"], first["cursor"].as_i64().unwrap() + 1);
     let pull = s.get("/api/sync/pull", BOOT).await.json();
-    assert_eq!(pull["ops"].as_array().unwrap().len(), ops.len());
+    // Plus the origin (`source`), recorded once.
+    assert_eq!(pull["ops"].as_array().unwrap().len(), ops.len() + 1);
 }
 
 #[tokio::test]
@@ -320,13 +327,14 @@ async fn pull_pages_with_has_more() {
         assert_eq!(since, *seen.last().unwrap());
     }
     assert_eq!(pages, 2);
-    assert_eq!(seen, vec![1, 2, 3, 4]);
-    assert_eq!(since, 4);
+    // The four ops of the push and the server's `source`.
+    assert_eq!(seen, vec![1, 2, 3, 4, 5]);
+    assert_eq!(since, 5);
 
     // exactly `limit` remaining ops: has_more is false
-    let page = s.get("/api/sync/pull?since=1&limit=3", BOOT).await.json();
+    let page = s.get("/api/sync/pull?since=2&limit=3", BOOT).await.json();
     assert_eq!(page["has_more"], false);
-    assert_eq!(page["cursor"], 4);
+    assert_eq!(page["cursor"], 5);
 }
 
 async fn next_sse_data(body: &mut Body) -> String {
@@ -374,6 +382,11 @@ async fn sse_emits_cursor_on_change() {
         next_sse_data(&mut body).await,
         format!("event: cursor\ndata: {}\n\n", ops.len())
     );
+    // The server's own push recording the origin (`source`).
+    assert_eq!(
+        next_sse_data(&mut body).await,
+        format!("event: cursor\ndata: {}\n\n", ops.len() + 1)
+    );
 
     // A push without new operations does not notify.
     s.push(BOOT, &ops).await;
@@ -381,7 +394,7 @@ async fn sse_emits_cursor_on_change() {
     s.push(BOOT, &more).await;
     assert_eq!(
         next_sse_data(&mut body).await,
-        format!("event: cursor\ndata: {}\n\n", ops.len() + more.len())
+        format!("event: cursor\ndata: {}\n\n", ops.len() + 1 + more.len())
     );
 
     // Shutdown ends the stream.
@@ -698,17 +711,21 @@ async fn task_history_with_sources() {
     assert_eq!(r.status, StatusCode::OK);
     let history = r.json();
     let entries = history.as_array().unwrap();
-    assert_eq!(entries.len(), ops.len() + 2);
+    assert_eq!(entries.len(), ops.len() + 3);
     let sources: Vec<&str> = entries
         .iter()
         .map(|e| e["source"].as_str().unwrap())
         .collect();
     assert!(sources[..ops.len()].iter().all(|s| *s == "web"));
-    assert_eq!(sources[ops.len()], "api:bootstrap");
-    assert_eq!(sources[ops.len() + 1], "server");
+    // The server records the origin (`source`) right after the creation.
+    assert_eq!(sources[ops.len()], "server");
+    assert_eq!(entries[ops.len()]["op"]["field"], "source");
+    assert_eq!(entries[ops.len()]["op"]["value"], "Zunder");
+    assert_eq!(sources[ops.len() + 1], "api:bootstrap");
+    assert_eq!(sources[ops.len() + 2], "server");
     let seqs: Vec<i64> = entries.iter().map(|e| e["seq"].as_i64().unwrap()).collect();
     assert!(seqs.windows(2).all(|w| w[0] < w[1]));
-    assert_eq!(entries[ops.len()]["op"]["value"], "Verlauf 2");
+    assert_eq!(entries[ops.len() + 1]["op"]["value"], "Verlauf 2");
     assert!(entries[0]["received_at"].as_str().unwrap().ends_with('Z'));
 
     let r = s
@@ -733,7 +750,8 @@ async fn server_mutations_use_server_clock_and_validation() {
         .await
         .unwrap();
     assert!(result.is_fully_accepted());
-    assert_eq!(result.cursor, s.app.cursor());
+    // Followed by the server's own op recording the origin (`source`).
+    assert_eq!(result.cursor + 1, s.app.cursor());
     let task_hlc = s.app.read(|st| {
         st.entity(EntityKind::Task, id)
             .unwrap()
@@ -812,7 +830,7 @@ async fn backup_writes_a_database_copy() {
     let n: i64 = copy
         .query_row("SELECT COUNT(*) FROM ops", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(n, ops.len() as i64);
+    assert_eq!(n, ops.len() as i64 + 1, "with the server's `source`");
     let second = s.app.backup_now().await.unwrap();
     assert_ne!(path, second);
 }

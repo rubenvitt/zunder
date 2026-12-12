@@ -80,7 +80,8 @@ async fn legacy_database_is_backed_up_and_rewritten() {
         .await
         .json();
     let ops = pulled["ops"].as_array().unwrap();
-    assert_eq!(ops.len(), 8);
+    // 8 migrated plus `source` of the two tasks, recorded at startup.
+    assert_eq!(ops.len(), 10);
     assert_eq!(ops[0]["seq"], 1, "seq stays, clients keep their cursor");
     assert!(ops
         .iter()
@@ -144,7 +145,8 @@ async fn legacy_database_is_backed_up_and_rewritten() {
             Auth::Bearer(BOOTSTRAP),
         )
         .await;
-    assert_eq!(r.json().as_array().unwrap().len(), 2);
+    // Two migrated ops and the `source` recorded at startup.
+    assert_eq!(r.json().as_array().unwrap().len(), 3);
     let old_client = json!({"client_id": "alt", "ops": [{
         "op_id": "0192a000-0000-7000-8000-0f0000000100",
         "entity": "task", "entity_id": CHILD, "field": "parent_id",
