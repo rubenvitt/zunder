@@ -111,6 +111,59 @@ async fn initialize_negotiates_version() {
     assert!(r_no_session_header(&s, &t).await);
 }
 
+#[tokio::test]
+async fn task_card_resource_for_mcp_apps() {
+    let (s, t) = setup().await;
+    let init = mcp_post(&s, &t, rpc(1, "initialize", json!({})))
+        .await
+        .json();
+    assert!(init["result"]["capabilities"]["resources"].is_object());
+
+    let list = mcp_post(&s, &t, rpc(2, "resources/list", json!({})))
+        .await
+        .json();
+    let resource = &list["result"]["resources"][0];
+    assert_eq!(resource["uri"], "ui://zunder/task-card");
+    assert_eq!(resource["mimeType"], "text/html;profile=mcp-app");
+
+    let read = mcp_post(
+        &s,
+        &t,
+        rpc(3, "resources/read", json!({"uri": "ui://zunder/task-card"})),
+    )
+    .await
+    .json();
+    let content = &read["result"]["contents"][0];
+    assert_eq!(content["mimeType"], "text/html;profile=mcp-app");
+    let html = content["text"].as_str().unwrap();
+    assert!(html.contains("ui/initialize"));
+    assert!(!html.contains("__ZUNDER_PUBLIC_URL__"));
+
+    let unknown = mcp_post(
+        &s,
+        &t,
+        rpc(4, "resources/read", json!({"uri": "ui://zunder/nope"})),
+    )
+    .await
+    .json();
+    assert_eq!(unknown["error"]["code"], -32002);
+
+    let tools = mcp_post(&s, &t, rpc(5, "tools/list", json!({})))
+        .await
+        .json();
+    let with_card: Vec<&str> = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["_meta"]["ui"]["resourceUri"] == "ui://zunder/task-card")
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        with_card,
+        ["get_task", "create_task", "update_task", "plan_day"]
+    );
+}
+
 async fn r_no_session_header(s: &TestServer, t: &str) -> bool {
     let r = mcp_post(
         s,
@@ -197,7 +250,7 @@ async fn json_rpc_errors() {
     assert_eq!(r.json()["id"], Value::Null);
 
     let cases = [
-        (rpc(1, "resources/list", json!({})), -32601),
+        (rpc(1, "prompts/list", json!({})), -32601),
         (json!({"jsonrpc": "1.0", "id": 1, "method": "ping"}), -32600),
         (json!({"jsonrpc": "2.0", "id": 1}), -32600),
         (

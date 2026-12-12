@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zunder-Aufgabe</title>
+<!-- MCP Apps view (ZUN-72): plain HTML, no build step, no external requests.
+     Tokens follow the web UI's "Mono" design; deliberately no red. -->
+<style>
+  :root {
+    --bg: #ffffff; --surface-2: #f5f5f5; --border: #e6e6e6; --border-strong: #cfcfcf;
+    --text: #0a0a0a; --muted: #6e6e6e; --accent: #0a0a0a; --accent-text: #ffffff;
+    --font: "Geist Variable", "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    color-scheme: light dark;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0a0a0a; --surface-2: #161616; --border: #242424; --border-strong: #3a3a3a;
+    --text: #fafafa; --muted: #8f8f8f; --accent: #fafafa; --accent-text: #0a0a0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0a0a0a; --surface-2: #161616; --border: #242424; --border-strong: #3a3a3a;
+      --text: #fafafa; --muted: #8f8f8f; --accent: #fafafa; --accent-text: #0a0a0a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; color: var(--text); font: 14px/1.5 var(--font); }
+  main { display: grid; gap: 8px; padding: 2px; }
+  .card { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; display: grid; gap: 8px; }
+  .head { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: 12px; }
+  .ref { font-family: var(--mono); }
+  .status { margin-left: auto; border: 1px solid var(--border-strong); border-radius: 999px; padding: 0 8px; }
+  .status[data-status="done"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .title { font-size: 15px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+  .card[data-closed] .title { text-decoration: line-through; color: var(--muted); }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 12.5px; margin: 0; }
+  .meta dt { display: inline; }
+  .meta dd { display: inline; margin: 0 0 0 4px; color: var(--text); }
+  .ask { border-left: 2px solid var(--accent); padding-left: 8px; margin: 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { font: inherit; font-size: 13px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button:hover { border-color: var(--border-strong); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .note { color: var(--muted); font-size: 12.5px; margin: 0; }
+  .label { color: var(--muted); font-size: 12px; margin: 4px 2px 0; }
+</style>
+</head>
+<body>
+<main id="root" aria-live="polite"><p class="note">Lädt …</p></main>
+<script>
+"use strict";
+const BASE = "__ZUNDER_PUBLIC_URL__";
+const STATUS = { open: "Offen", in_progress: "In Arbeit", feedback: "Rückfrage", review: "Review",
+  blocked: "Blockiert", done: "Erledigt", dropped: "Verworfen" };
+const WEIGHT = { brand: "Brand", glut: "Glut", rauch: "Rauch", asche: "Asche" };
+const root = document.getElementById("root");
+let data = null;
+
+// ----- JSON-RPC over postMessage with the host (MCP Apps) -----
+let nextId = 1;
+const pending = new Map();
+function send(msg) { window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*"); }
+function request(method, params) {
+  const id = nextId++;
+  send({ id, method, params });
+  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+}
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent) return;
+  const msg = event.data;
+  if (!msg || msg.jsonrpc !== "2.0") return;
+  if (msg.id !== undefined && pending.has(msg.id) && !msg.method) {
+    const p = pending.get(msg.id);
+    pending.delete(msg.id);
+    msg.error ? p.reject(new Error(msg.error.message || "Fehler")) : p.resolve(msg.result);
+    return;
+  }
+  if (msg.method === "ui/notifications/tool-result") show(msg.params && msg.params.structuredContent);
+  else if (msg.method === "ui/notifications/host-context-changed") applyContext(msg.params);
+  else if (msg.method === "ui/resource-teardown" && msg.id !== undefined) send({ id: msg.id, result: {} });
+  else if (msg.id !== undefined && msg.method) send({ id: msg.id, error: { code: -32601, message: "Unbekannte Methode" } });
+});
+
+function applyContext(ctx) {
+  if (ctx && ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+}
+
+new ResizeObserver(() => {
+  const r = document.documentElement.getBoundingClientRect();
+  send({ method: "ui/notifications/size-changed", params: { width: Math.ceil(r.width), height: Math.ceil(r.height) } });
+}).observe(document.documentElement);
+
+request("ui/initialize", {
+  protocolVersion: "2026-01-26",
+  appCapabilities: {},
+  clientInfo: { name: "zunder-task-card", version: "1" },
+}).then((result) => {
+  applyContext(result && result.hostContext);
+  send({ method: "ui/notifications/initialized", params: {} });
+}).catch(() => {});
+
+// ----- Rendering -----
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children) if (c !== null && c !== undefined && c !== false) node.append(c);
+  return node;
+}
+
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function formatDue(due) {
+  const plain = /^\d{4}-\d{2}-\d{2}$/.test(due);
+  const d = new Date(plain ? `${due}T00:00:00` : due);
+  if (isNaN(d)) return due;
+  const opts = { weekday: "short", day: "numeric", month: "short" };
+  return plain ? d.toLocaleDateString("de-DE", opts)
+    : d.toLocaleString("de-DE", { ...opts, hour: "2-digit", minute: "2-digit" });
+}
+
+function taskUrl(task) { return `${BASE}/#/aufgabe/${encodeURIComponent(task.ref || task.id)}`; }
+
+function tasksOf(result) {
+  if (!result) return [];
+  if (result.task) return [result.task];
+  const t = result.today;
+  if (t) return [t.focus, ...(t.items || [])].filter((x, i, all) => x && all.findIndex((y) => y && y.id === x.id) === i);
+  return [];
+}
+
+function show(result) {
+  data = result;
+  render();
+}
+
+function render() {
+  root.replaceChildren();
+  if (data && data.error) {
+    root.append(el("p", { class: "note" }, data.error.message));
+    return;
+  }
+  const tasks = tasksOf(data);
+  if (data && data.today) root.append(el("p", { class: "label" }, `Heute, ${formatDue(data.date)}`));
+  if (!tasks.length) {
+    root.append(el("p", { class: "note" }, data && data.today ? "Heute ist nichts geplant." : "Keine Aufgabe."));
+    return;
+  }
+  for (const task of tasks) root.append(card(task));
+}
+
+function card(task) {
+  const closed = task.status === "done" || task.status === "dropped";
+  const meta = el("dl", { class: "meta" });
+  const add = (label, value) => value && meta.append(el("div", {}, el("dt", {}, label), el("dd", {}, value)));
+  add("Ziel", task.goal && [task.goal.emoji, task.goal.name].filter(Boolean).join(" "));
+  add("Gewicht", WEIGHT[task.weight]);
+  add("Fällig", task.due && formatDue(task.due));
+  add("Ort", task.location && task.location.name);
+  if (task.progress && task.progress.total) add("Unteraufgaben", `${task.progress.done}/${task.progress.total}`);
+
+  const status = el("p", { class: "note", role: "status" });
+  const actions = el("div", { class: "actions" });
+  const act = (label, args, primary) => el("button", { class: primary ? "primary" : null, onclick: async (e) => {
+    const buttons = actions.querySelectorAll("button");
+    buttons.forEach((b) => (b.disabled = true));
+    status.textContent = "";
+    try {
+      const res = await request("tools/call", { name: "update_task", arguments: { task_id: task.id, ...args } });
+      const sc = res && res.structuredContent;
+      if (res && res.isError) throw new Error((sc && sc.error && sc.error.message) || "Zunder hat die Änderung abgelehnt.");
+      if (sc && sc.task) article.replaceWith(card(sc.task));
+    } catch (err) {
+      status.textContent = err.message;
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  } }, label);
+
+  if (!closed) actions.append(act("Abhaken", { status: "done" }, true));
+  if (!closed && task.planned_on !== today()) actions.append(act("Heute einplanen", { planned_on: today() }));
+  const open = (label, primary) => el("button", { class: primary ? "primary" : null,
+    onclick: () => request("ui/open-link", { url: taskUrl(task) }).catch((e) => (status.textContent = e.message)) }, label);
+  if (task.status === "feedback") actions.append(open("Rückfrage beantworten"));
+  actions.append(open("In Zunder öffnen"));
+
+  const article = el("article", { class: "card", "data-closed": closed },
+    el("div", { class: "head" },
+      task.ref && el("span", { class: "ref" }, task.ref),
+      el("span", { class: "status", "data-status": task.status }, STATUS[task.status] || task.status)),
+    el("h2", { class: "title" }, task.title),
+    task.status === "feedback" && task.ask_summary && el("p", { class: "ask" }, task.ask_summary),
+    meta.childElementCount ? meta : null,
+    actions,
+    status);
+  return article;
+}
+</script>
+</body>
+</html>

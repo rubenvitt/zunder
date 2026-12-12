@@ -43,13 +43,17 @@ impl ToolDef {
             annotations["destructiveHint"] = json!(self.destructive);
             annotations["idempotentHint"] = json!(self.idempotent);
         }
-        json!({
+        let mut tool = json!({
             "name": self.name,
             "title": self.title,
             "description": self.description,
             "inputSchema": self.input_schema,
             "annotations": annotations,
-        })
+        });
+        if super::card::TOOLS.contains(&self.name) {
+            tool["_meta"] = json!({"ui": {"resourceUri": super::card::URI}});
+        }
+        tool
     }
 
     /// Property names allowed by the input schema.
