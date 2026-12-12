@@ -474,15 +474,15 @@ test("Mobil: Tabs unten und großes Plus @mobile", async ({ page }) => {
 test("Mobil: vier Tabs und Mehr, Ziehen über die Leiste wechselt die Sicht @mobile", async ({ page }) => {
   await openApp(page, "#/heute");
   const tabbar = page.locator(".tabbar");
-  await expect(tabbar.getByRole("button")).toHaveText([/Heute/, /Inbox/, /Bereiche/, /Dev/, /Mehr/]);
+  await expect(tabbar.getByRole("button")).toHaveText([/Heute/, /Inbox/, /Dev/, /Phönix/, /Mehr/]);
 
   // "Mehr" holds the rest; a tap elsewhere closes it.
   await tabbar.getByRole("button", { name: "Mehr" }).click();
   const more = page.getByRole("menu", { name: "Weitere Sichten" });
-  await expect(more.getByRole("menuitem")).toHaveText([/Lose/, /Phönix/, /Wartet auf andere/, /Ziele/, /Erledigt/]);
-  await more.getByRole("menuitem", { name: /Phönix/ }).click();
+  await expect(more.getByRole("menuitem")).toHaveText([/Lose/, /Bereiche/, /Wartet auf andere/, /Ziele/, /Erledigt/]);
+  await more.getByRole("menuitem", { name: /Bereiche/ }).click();
   await expect(more).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/phoenix/);
+  await expect(page).toHaveURL(/#\/bereiche/);
   await expect(tabbar.getByRole("button", { name: "Mehr" })).toHaveAttribute("aria-current", "page");
 
   // Slide the thumb from Heute to Dev: letting go switches there.

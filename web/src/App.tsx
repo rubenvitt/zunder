@@ -54,8 +54,8 @@ const NAV: NavItem[] = [
 
 // The phone's tab bar holds four views, as iOS advises (at most five tabs); the rest sit behind "Mehr".
 // Dev is in the bar because it is used a lot on the phone and carries the badge for open questions.
-const TAB_PRIMARY: ViewName[] = ["heute", "inbox", "bereiche", "dev"];
-const TAB_MORE: ViewName[] = ["lose", "phoenix", "wartet", "ziele", "erledigt"];
+const TAB_PRIMARY: ViewName[] = ["heute", "inbox", "dev", "phoenix"];
+const TAB_MORE: ViewName[] = ["lose", "bereiche", "wartet", "ziele", "erledigt"];
 const navItem = (view: ViewName): NavItem => NAV.find((n) => n.view === view)!;
 
 setNotifier({
