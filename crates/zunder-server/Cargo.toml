@@ -43,7 +43,7 @@ tracing-opentelemetry = { version = "0.34", default-features = false }
 [dev-dependencies]
 tempfile = "3"
 http-body-util = "0.1"
-rsa = { version = "0.9", features = ["getrandom"] }
+rsa = { version = "0.10", features = ["getrandom"] }
 
 [lints]
 workspace = true
