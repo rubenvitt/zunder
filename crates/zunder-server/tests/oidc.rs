@@ -31,7 +31,7 @@ impl TestKey {
         use rsa::pkcs8::{EncodePrivateKey, LineEnding};
         use rsa::traits::PublicKeyParts;
 
-        let key = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).unwrap();
+        let key = rsa::PrivateKey::new(&mut getrandom::SysRng, 2048).unwrap();
         let pem = key
             .to_pkcs8_pem(LineEnding::LF)
             .unwrap()
@@ -43,8 +43,8 @@ impl TestKey {
             "use": "sig",
             "alg": "RS256",
             "kid": kid,
-            "n": b64(key.n().to_bytes_be()),
-            "e": b64(key.e().to_bytes_be()),
+            "n": b64(key.n_bytes().into()),
+            "e": b64(key.e_bytes().into()),
         });
         Self { kid, pem, jwk }
     }

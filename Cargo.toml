@@ -27,7 +27,7 @@ unsafe_code = "forbid"
 opt-level = 2
 
 # Test-only RSA key generation (OIDC tests) is unbearably slow unoptimized.
-[profile.dev.package.num-bigint-dig]
+[profile.dev.package.crypto-bigint]
 opt-level = 3
 
 [profile.dev.package.rsa]
