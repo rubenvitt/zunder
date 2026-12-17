@@ -1,9 +1,11 @@
 // An approval (`kind: "approval"`): read the draft inside Zunder, nod off each decision of the
 // agent ("passt", or "ändern" with a note), then exactly one of „Freigeben“ or „Änderungen
-// anfordern“. The one that fits the draft so far is the primary button.
+// anfordern“. The one that fits the draft so far is the primary button. Either one hands the task
+// back and closes its detail: the owner is done with it and returns to the list.
 
 import { createSignal, Index, Show } from "solid-js";
 import { createStore } from "solid-js/store";
+import { detailId, setDetailId } from "../state/ui";
 import type { Ask } from "../sync/ask";
 import { canApprove, canRequestChanges, initialDraft, questionsComplete, type AskDraft } from "../sync/ask-form";
 import type { Task } from "../sync/types";
@@ -73,6 +75,7 @@ export function ApprovalForm(props: { task: Task; commentId: string; ask: Ask })
   const send = (verdict: "approved" | "changes") => {
     setSending(true);
     if (!sendAnswers(props.task, props.commentId, props.ask, draft, verdict)) setSending(false);
+    else if (detailId() === props.task.id) setDetailId(null);
   };
   const approve = () => {
     if (approvable()) send("approved");
