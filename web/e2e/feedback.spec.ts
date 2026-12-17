@@ -399,6 +399,8 @@ test("Freigabe: Entwurf lesen und freigeben", async ({ page }) => {
   await expect(decisions).toHaveCount(2);
   for (const d of await decisions.all()) await expect(d.getByRole("radio", { name: "passt" })).toBeChecked();
   await panel.getByRole("button", { name: "Freigeben" }).click();
+  // Done with it: the detail closes and the list is back.
+  await expect(page.locator(".detail")).toHaveCount(0);
 
   await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
   const answer = (await storedAnswer(page, task))!;
@@ -430,6 +432,7 @@ test("Freigabe: Änderung anfordern", async ({ page }) => {
   await note.fill("Nur einmal fragen, dann merken.");
   await expect(changes).toBeEnabled();
   await changes.click();
+  await expect(page.locator(".detail")).toHaveCount(0);
 
   await expect.poll(async () => (await entityFields(page, "task", task)).status).toBe("in_progress");
   const answer = (await storedAnswer(page, task))!;
