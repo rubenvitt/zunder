@@ -78,7 +78,7 @@ window.addEventListener("message", (event) => {
     msg.error ? p.reject(new Error(msg.error.message || "Fehler")) : p.resolve(msg.result);
     return;
   }
-  if (msg.method === "ui/notifications/tool-result") show(msg.params && msg.params.structuredContent);
+  if (msg.method === "ui/notifications/tool-result") show(resultOf(msg.params));
   else if (msg.method === "ui/notifications/host-context-changed") applyContext(msg.params);
   else if (msg.method === "ui/resource-teardown" && msg.id !== undefined) send({ id: msg.id, result: {} });
   else if (msg.id !== undefined && msg.method) send({ id: msg.id, error: { code: -32601, message: "Unbekannte Methode" } });
@@ -93,14 +93,26 @@ new ResizeObserver(() => {
   send({ method: "ui/notifications/size-changed", params: { width: Math.ceil(r.width), height: Math.ceil(r.height) } });
 }).observe(document.documentElement);
 
+// The spec (2026-01-26) names the field `appInfo` (not the MCP client field); otherwise hosts
+// such as Claude reject ui/initialize and never send the tool result.
 request("ui/initialize", {
   protocolVersion: "2026-01-26",
   appCapabilities: {},
-  clientInfo: { name: "zunder-task-card", version: "1" },
+  appInfo: { name: "zunder-task-card", version: "1" },
 }).then((result) => {
   applyContext(result && result.hostContext);
   send({ method: "ui/notifications/initialized", params: {} });
-}).catch(() => {});
+}).catch((err) => {
+  if (!data) root.replaceChildren(el("p", { class: "note" }, `Karte nicht verbunden: ${err.message}`));
+});
+
+// Prefer structuredContent; fall back to the JSON text block.
+function resultOf(params) {
+  if (!params) return null;
+  if (params.structuredContent) return params.structuredContent;
+  const text = (params.content || []).find((c) => c && c.type === "text");
+  try { return text ? JSON.parse(text.text) : null; } catch { return null; }
+}
 
 // ----- Rendering -----
 function el(tag, attrs, ...children) {

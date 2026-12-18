@@ -137,6 +137,9 @@ async fn task_card_resource_for_mcp_apps() {
     assert_eq!(content["mimeType"], "text/html;profile=mcp-app");
     let html = content["text"].as_str().unwrap();
     assert!(html.contains("ui/initialize"));
+    // The spec field is `appInfo`; `clientInfo` makes Claude reject the handshake.
+    assert!(html.contains("appInfo:"));
+    assert!(!html.contains("clientInfo"));
     assert!(!html.contains("__ZUNDER_PUBLIC_URL__"));
 
     let unknown = mcp_post(
