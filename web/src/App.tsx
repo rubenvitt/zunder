@@ -12,7 +12,7 @@ import { installKeyboard } from "./keys";
 import { contextMenu } from "./state/menu";
 import { installContextMenu } from "./state/context-menu";
 import { installDetailHistory, NARROW_LAYOUT } from "./state/back";
-import { isTauri } from "./platform/runtime";
+import { isTauri, openLaterne } from "./platform/runtime";
 import { isUnauthorized } from "./sync/transport";
 import { navigate, parseRoute, route, type Route, type ViewName } from "./state/router";
 import { feedbackTasks, inboxCount, todayCount as countToday, waitingGroups } from "./state/selectors";
@@ -327,7 +327,10 @@ function Shell() {
         inert={covered()}
         countOf={countOf}
         badgeOf={(view) => (view === "inbox" ? inboxCount() : view === "dev" ? askCount() : 0)}
-        onSelect={(view) => navigate(parseRoute(`#/${view}`))}
+        onSelect={async (view) => {
+          if (view === "heute" && (await openLaterne())) return;
+          navigate(parseRoute(`#/${view}`));
+        }}
       />
 
       <Show when={captureOpen()}>
