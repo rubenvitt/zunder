@@ -2208,6 +2208,47 @@
     "title": "Logbuch"
   },
   {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Fokus der Woche setzen"
+    },
+    "description": "Fokus der Woche setzen: Laterne schreibt hier den Fokus (das Feuer-Ziel) der laufenden ISO-Woche, Zunder zeigt ihn in Heute nur an. Es gibt genau einen Fokus, jeder Aufruf überschreibt ihn; text null oder leer löscht ihn. url verlinkt die Woche in Laterne. Heute zeigt den Fokus nur, solange week die laufende Woche in der Zeitzone des Servers ist. Gepflegt wird der Fokus nur in Laterne (Feuer-Notiz der Woche), nicht hier von Hand. Ergebnis: week_focus mit week, text, url, updated_at oder null.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "Der Fokus in einem Satz, ohne Markdown (Pflicht); null oder leer löscht ihn.",
+          "maxLength": 500,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "http(s)-Link zur Woche in Laterne (optional).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "week": {
+          "description": "ISO-Woche JJJJ-Www, z. B. 2026-W52 (Pflicht).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "week",
+        "text"
+      ],
+      "type": "object"
+    },
+    "name": "set_week_focus",
+    "title": "Fokus der Woche setzen"
+  },
+  {
     "_meta": {
       "ui": {
         "resourceUri": "ui://zunder/task-card",

@@ -215,6 +215,7 @@ async fn dispatch(
         "plan_day" => plan_day(app, source, args).await,
         "goal_input" => goal_input(app, args).await,
         "done_log" => done_log(app, args).await,
+        "set_week_focus" => set_week_focus(app, args).await,
         other => Err(AppError::Internal(anyhow::anyhow!(
             "tool {other} has no handler"
         ))),
@@ -2575,4 +2576,17 @@ async fn done_log(app: &App, args: &Args) -> AppResult<Value> {
         json!({"from": format_date(from), "to": format_date(to), "days": days})
     })
     .await
+}
+
+/// Fokus der Woche (VCP-166): Laterne stores (overwrites) or removes the
+/// week's focus; Heute shows it while its week runs.
+async fn set_week_focus(app: &App, args: &Args) -> AppResult<Value> {
+    let week = args
+        .str("week")?
+        .ok_or_else(|| invalid("Parameter „week“ fehlt."))?;
+    let update =
+        crate::week_focus::WeekFocusUpdate::parse(week, args.str("text")?, args.str("url")?)
+            .map_err(invalid)?;
+    let stored = app.set_week_focus(update).await?;
+    Ok(json!({"week_focus": stored}))
 }

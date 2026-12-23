@@ -1303,6 +1303,10 @@ const server = createServer(async (req, res) => {
         }
         return send(res, 200, { week: week || "2026-W48", status: "ok", goals });
       }
+      if (path === "/api/week-focus" && method === "GET") {
+        // Fokus der Woche (VCP-166): set only by Laterne over MCP, which the mock has not.
+        return send(res, 200, null);
+      }
       if (path === "/api/files" && method === "POST") {
         // Pasted images (contract 3): raw bytes, type from the bytes, ID = SHA-256 hex.
         const chunks: Buffer[] = [];

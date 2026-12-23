@@ -424,6 +424,7 @@ async fn tool_schemas_match_snapshot() {
             "plan_day",
             "goal_input",
             "done_log",
+            "set_week_focus",
             "answer_question",
         ]
     );

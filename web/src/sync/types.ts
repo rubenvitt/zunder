@@ -453,6 +453,17 @@ export interface FocusSettingsUpdate {
   chosen?: FocusChoice | null;
 }
 
+/**
+ * Fokus der Woche, see `GET /api/week-focus` (VCP-166): set in Laterne, shown read-only in
+ * Heute. The server answers null unless `week` is its current ISO week.
+ */
+export interface WeekFocus {
+  week: string;
+  text: string;
+  url: string | null;
+  updated_at: string;
+}
+
 /** Where an effective setting comes from: the settings view or an environment variable. */
 export type SettingSource = "settings" | "env";
 

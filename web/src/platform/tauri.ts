@@ -51,6 +51,7 @@ import type {
   TimingSettings,
   TimingSettingsUpdate,
   UploadedFile,
+  WeekFocus,
   Warning,
 } from "../sync/types";
 
@@ -360,6 +361,11 @@ export class TauriApp {
     return this.call("goal_hours", { week: week ?? null });
   }
 
+  /** Fokus der Woche through the app; offline `network`, an old server `unsupported`. */
+  weekFocus(): Promise<WeekFocus | null> {
+    return this.call<WeekFocus | null>("week_focus").then((f) => f ?? null);
+  }
+
   /** Uploads an image's bytes through the app (`POST /api/files`); offline `network`. */
   fileUpload(bytes: Uint8Array): Promise<UploadedFile> {
     return this.call("file_upload", bytes);
@@ -576,6 +582,10 @@ export class TauriTransport implements SyncTransport, ApiClient {
 
   goalHours(week?: string): Promise<GoalHours> {
     return this.app.goalHours(week);
+  }
+
+  weekFocus(): Promise<WeekFocus | null> {
+    return this.app.weekFocus();
   }
 
   async uploadFile(data: Blob): Promise<UploadedFile> {

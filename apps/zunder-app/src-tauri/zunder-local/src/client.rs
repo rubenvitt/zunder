@@ -277,6 +277,23 @@ impl HttpClient {
     }
 }
 
+/// Fokus der Woche from Laterne (VCP-166).
+impl HttpClient {
+    /// `GET /api/week-focus`, answer unchanged (`{week, text, url,
+    /// updated_at}` or `null`). A server that does not know the endpoint yet
+    /// (404) is `Error::Unsupported`: Heute then shows no line.
+    pub async fn week_focus(&self) -> Result<serde_json::Value> {
+        match self.send(self.http.get(self.url("api/week-focus")?)).await {
+            Err(Error::Server {
+                status: 404,
+                message,
+                ..
+            }) => Err(Error::Unsupported(message)),
+            other => other,
+        }
+    }
+}
+
 const FOCUS_PATH: &str = "api/settings/focus";
 
 fn focus_only_for_devices(result: Result<serde_json::Value>) -> Result<serde_json::Value> {
@@ -629,6 +646,34 @@ mod tests {
         assert_eq!(err.code(), "unsupported", "{err:?}");
         let request = seen.recv().unwrap();
         assert_eq!(request.request_line, "GET /zunder/api/goal-hours HTTP/1.1");
+    }
+
+    #[tokio::test]
+    async fn week_focus_passes_through_and_404_is_unsupported() {
+        let (url, seen) = canned(vec![
+            (
+                200,
+                r#"{"week":"2026-W52","text":"Workshop","url":null,"updated_at":"2026-12-23T08:00:00Z"}"#,
+            ),
+            (200, "null"),
+            (
+                404,
+                r#"{"error":{"code":"not_found","message":"unbekannt"}}"#,
+            ),
+        ]);
+        let client = client(&url);
+
+        let got = client.week_focus().await.unwrap();
+        assert_eq!(got["text"], "Workshop");
+        let request = seen.recv().unwrap();
+        assert_eq!(request.request_line, "GET /zunder/api/week-focus HTTP/1.1");
+        assert_eq!(request.authorization.as_deref(), Some("Bearer zt_secret"));
+
+        assert!(client.week_focus().await.unwrap().is_null());
+        seen.recv().unwrap();
+
+        let err = client.week_focus().await.unwrap_err();
+        assert_eq!(err.code(), "unsupported", "{err:?}");
     }
 
     #[tokio::test]

@@ -58,6 +58,7 @@ use crate::settings::{
 use crate::suggest::{self, JevSettings, JevStored, JevUpdate, Suggestion, JEV_PREFIX};
 use crate::telemetry;
 use crate::timing::{TimingApi, TimingClient, TimingProject};
+use crate::week_focus::{self, WeekFocus, WeekFocusUpdate, WEEK_FOCUS_KEY};
 use crate::worktime::{self, WorktimeClient};
 
 /// Node ID of the server's own clock.
@@ -1413,6 +1414,45 @@ impl App {
             }
             tx.commit()?;
             Ok(FocusSettings::from_rows(&db::settings(conn, FOCUS_PREFIX)?))
+        })
+        .await
+    }
+
+    // ----- Fokus der Woche (VCP-166) ---------------------------------------------------
+
+    /// The stored week focus, whatever its week.
+    pub async fn stored_week_focus(&self) -> AppResult<Option<WeekFocus>> {
+        self.with_reader(|conn| {
+            Ok(week_focus::from_row(
+                db::settings(conn, WEEK_FOCUS_KEY)?.get(WEEK_FOCUS_KEY),
+            ))
+        })
+        .await
+    }
+
+    /// The week focus for Heute: only while its week is the current ISO
+    /// week in the server's time zone.
+    pub async fn current_week_focus(&self) -> AppResult<Option<WeekFocus>> {
+        let current = zunder_core::IsoWeek::of(local_today());
+        Ok(week_focus::for_week(
+            self.stored_week_focus().await?,
+            current,
+        ))
+    }
+
+    /// Stores (overwrites) or removes the week focus; returns what is stored.
+    pub async fn set_week_focus(&self, update: WeekFocusUpdate) -> AppResult<Option<WeekFocus>> {
+        self.with_writer(move |conn| {
+            let now = now_ms();
+            let stored = update.stored(format_ms(now));
+            match &stored {
+                Some(focus) => {
+                    let value = serde_json::to_string(focus).context("serialize week focus")?;
+                    db::set_setting(conn, WEEK_FOCUS_KEY, &value, now)?;
+                }
+                None => db::delete_setting(conn, WEEK_FOCUS_KEY)?,
+            }
+            Ok(stored)
         })
         .await
     }
