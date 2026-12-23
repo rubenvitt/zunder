@@ -9,7 +9,7 @@ use axum::http::{header, Method, Request, StatusCode};
 use serde_json::{json, Value};
 use zunder_core::ids::Id;
 
-use common::{api_token, client_clock, mcp_err, mcp_ok, ops, Auth, TestServer};
+use common::{api_token, client_clock, delete_task, mcp_err, mcp_ok, ops, Auth, TestServer};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n-not-really-a-png";
 const MOCKUP: &str = "<!doctype html><details><summary>Menü</summary><p>Eintrag</p></details>";
@@ -230,7 +230,7 @@ async fn create_task_binds_attachments_too() {
     let r = mcp_ok(&t.s, &t.api, "create_task", Value::Object(args.clone())).await;
     let task = r["task"]["id"].as_str().unwrap().to_owned();
     assert_eq!(t.fetch(&a).await.status, StatusCode::OK);
-    mcp_ok(&t.s, &t.api, "delete_task", json!({"task_id": task})).await;
+    delete_task(&t.s, &task).await;
     assert_eq!(t.fetch(&a).await.status, StatusCode::NOT_FOUND);
     assert_eq!(t.fetch(&b).await.status, StatusCode::NOT_FOUND);
 }

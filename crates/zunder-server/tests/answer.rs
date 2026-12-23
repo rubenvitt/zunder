@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 use zunder_core::ids::Id;
 
-use common::{api_token, client_clock, mcp_ok, mcp_post, ops, Auth, TestServer};
+use common::{api_token, client_clock, delete_task, mcp_ok, mcp_post, ops, Auth, TestServer};
 
 struct Setup {
     s: TestServer,
@@ -249,7 +249,7 @@ async fn answer_after_close_or_delete() {
 
     let deleted = t.task("Gelöscht").await;
     let token = token_of(&t.ask(&deleted).await);
-    mcp_ok(&t.s, &t.api, "delete_task", json!({"task_id": deleted})).await;
+    delete_task(&t.s, &deleted).await;
     let r = t.answer(&token, 1).await;
     assert_eq!(r.status, StatusCode::GONE, "{}", r.text());
     assert_eq!(r.error_code(), "gone");

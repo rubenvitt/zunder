@@ -67,6 +67,8 @@ und review (beide nur Dev-Projekte), blocked, done, dropped. Typen: aufgabe; bug
 Ein Epic ist einfach eine Aufgabe mit Unteraufgaben (progress zeigt erledigt/gesamt). \
 Eine Aufgabe mit offenen Unteraufgaben schließt update_task (done/dropped) nur mit force: true; \
 ohne force kommt die Warnung open_subtasks und nichts wird geändert. \
+Löschen gibt es über MCP nicht: Was wegfallen soll, setzt update_task auf dropped; \
+endgültig löschen kann nur der Mensch in der App. \
 Abhängigkeiten: blocked_by nennt die Aufgaben, die vorher erledigt sein müssen; blocks zeigt die \
 Gegenrichtung (abgeleitet). Der Server setzt den Status danach: Eine offene Aufgabe, die einen \
 noch nicht erledigten Blocker bekommt, wird blocked; ist der letzte Blocker erledigt, verworfen, \
