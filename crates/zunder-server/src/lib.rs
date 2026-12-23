@@ -26,6 +26,7 @@
 pub mod answer;
 pub mod app;
 pub mod ask_attachments;
+pub mod ask_reply;
 pub mod ask_text;
 pub mod auth;
 pub mod backup;

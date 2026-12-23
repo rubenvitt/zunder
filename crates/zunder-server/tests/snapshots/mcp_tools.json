@@ -2206,5 +2206,105 @@
     },
     "name": "done_log",
     "title": "Logbuch"
+  },
+  {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://zunder/task-card",
+        "visibility": [
+          "app"
+        ]
+      }
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Rückfrage beantworten"
+    },
+    "description": "Nur für die Aufgaben-Karte (MCP Apps): Der Mensch beantwortet dort die neueste strukturierte Rückfrage einer Aufgabe im Status feedback. Ein Agent ruft dieses Werkzeug nie selbst auf und antwortet nie an Stelle des Menschen; er fragt und wartet (answer_wait). Schreibt den Antwort-Kommentar mit answers und setzt die Aufgabe auf in_progress.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "answers": {
+          "description": "Je Frage eine Antwort, in der Reihenfolge der Fragen.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "other": {
+                "description": "Eigene Antwort in Worten.",
+                "maxLength": 2000,
+                "type": "string"
+              },
+              "selected": {
+                "description": "Gewählte Optionen (label).",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 6,
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "ask_comment_id": {
+          "description": "ID des Frage-Kommentars (der neueste mit ask).",
+          "type": "string"
+        },
+        "clickup_id": {
+          "description": "ClickUp-ID einer importierten Aufgabe (statt task_id).",
+          "type": "string"
+        },
+        "decisions": {
+          "description": "Nur bei einer Freigabe: je Entscheidung, ob sie passt; fehlende passen.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "note": {
+                "description": "Was sich ändern soll (Pflicht bei ok: false).",
+                "maxLength": 2000,
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "type": "object"
+          },
+          "maxItems": 12,
+          "type": "array"
+        },
+        "note": {
+          "description": "Anmerkung zur Antwort (optional).",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "task_id": {
+          "description": "ID der Aufgabe oder ihre Kennung wie „ZUN-42“. Alternativ clickup_id angeben.",
+          "type": "string"
+        },
+        "verdict": {
+          "description": "Nur bei einer Freigabe: freigeben oder Änderungen anfordern (Standard: approved, wenn alle Entscheidungen passen).",
+          "enum": [
+            "approved",
+            "changes"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "ask_comment_id"
+      ],
+      "type": "object"
+    },
+    "name": "answer_question",
+    "title": "Rückfrage beantworten"
   }
 ]

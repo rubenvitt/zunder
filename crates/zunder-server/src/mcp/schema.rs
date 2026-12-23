@@ -8,10 +8,10 @@
 
 use serde_json::{json, Map, Value};
 use zunder_core::ask::{
-    MAX_ASK_CONTEXT_CHARS, MAX_ASK_DECISIONS, MAX_ASK_DECISION_CHARS, MAX_ASK_DESCRIPTION_CHARS,
-    MAX_ASK_DOCUMENT_CHARS, MAX_ASK_DOCUMENT_TITLE_CHARS, MAX_ASK_HEADER_CHARS,
-    MAX_ASK_LABEL_CHARS, MAX_ASK_NOTES, MAX_ASK_NOTE_CHARS, MAX_ASK_OPTIONS, MAX_ASK_QUESTIONS,
-    MAX_ASK_QUESTION_CHARS, MAX_QUESTION_ATTACHMENTS, MIN_ASK_OPTIONS,
+    MAX_ANSWER_CHARS, MAX_ASK_CONTEXT_CHARS, MAX_ASK_DECISIONS, MAX_ASK_DECISION_CHARS,
+    MAX_ASK_DESCRIPTION_CHARS, MAX_ASK_DOCUMENT_CHARS, MAX_ASK_DOCUMENT_TITLE_CHARS,
+    MAX_ASK_HEADER_CHARS, MAX_ASK_LABEL_CHARS, MAX_ASK_NOTES, MAX_ASK_NOTE_CHARS, MAX_ASK_OPTIONS,
+    MAX_ASK_QUESTIONS, MAX_ASK_QUESTION_CHARS, MAX_QUESTION_ATTACHMENTS, MIN_ASK_OPTIONS,
 };
 use zunder_core::defer::FREE_DEFERRALS;
 use zunder_core::model::{MAX_DEFERRALS, MAX_TASK_PR_URLS};
@@ -52,6 +52,8 @@ impl ToolDef {
         });
         if super::card::TOOLS.contains(&self.name) {
             tool["_meta"] = json!({"ui": {"resourceUri": super::card::URI}});
+        } else if super::card::APP_ONLY.contains(&self.name) {
+            tool["_meta"] = json!({"ui": {"resourceUri": super::card::URI, "visibility": ["app"]}});
         }
         tool
     }
@@ -293,6 +295,11 @@ const ASK_SUMMARY: &str = "Kurzfassung der offenen Rückfrage, eine Zeile, höch
     Pflicht, wenn status auf feedback wechselt; ersetzt nie die Frage im Kommentar. Mit questions \
     oder approval optional: ohne sie setzt der Server die erste Frage bzw. „Entwurf freigeben: \
     <Titel>“ (gekürzt).";
+
+const ANSWER_QUESTION: &str = "Nur für die Aufgaben-Karte (MCP Apps): Der Mensch beantwortet dort \
+    die neueste strukturierte Rückfrage einer Aufgabe im Status feedback. Ein Agent ruft dieses \
+    Werkzeug nie selbst auf und antwortet nie an Stelle des Menschen; er fragt und wartet \
+    (answer_wait). Schreibt den Antwort-Kommentar mit answers und setzt die Aufgabe auf in_progress.";
 
 const QUESTIONS: &str = "Strukturierte Rückfrage (nur zusammen mit status: feedback): 1–4 Fragen \
     mit je 2–6 Antwortmöglichkeiten, optional eine empfohlen. Der Server schreibt daraus im selben \
@@ -1424,6 +1431,89 @@ pub fn definitions() -> Vec<ToolDef> {
             read_only: true,
             destructive: false,
             idempotent: true,
+        },
+        ToolDef {
+            name: "answer_question",
+            title: "Rückfrage beantworten",
+            description: ANSWER_QUESTION,
+            input_schema: object(
+                with(
+                    task_ref(),
+                    vec![
+                        (
+                            "ask_comment_id",
+                            string("ID des Frage-Kommentars (der neueste mit ask)."),
+                        ),
+                        (
+                            "answers",
+                            json!({
+                                "type": "array",
+                                "maxItems": MAX_ASK_QUESTIONS,
+                                "description": "Je Frage eine Antwort, in der Reihenfolge der Fragen.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "selected": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                            "maxItems": MAX_ASK_OPTIONS,
+                                            "description": "Gewählte Optionen (label).",
+                                        },
+                                        "other": {
+                                            "type": "string",
+                                            "maxLength": MAX_ANSWER_CHARS,
+                                            "description": "Eigene Antwort in Worten.",
+                                        },
+                                    },
+                                    "additionalProperties": false,
+                                },
+                            }),
+                        ),
+                        (
+                            "verdict",
+                            enumeration(
+                                vec!["approved", "changes"],
+                                "Nur bei einer Freigabe: freigeben oder Änderungen anfordern \
+                                (Standard: approved, wenn alle Entscheidungen passen).",
+                            ),
+                        ),
+                        (
+                            "decisions",
+                            json!({
+                                "type": "array",
+                                "maxItems": MAX_ASK_DECISIONS,
+                                "description": "Nur bei einer Freigabe: je Entscheidung, ob sie passt; \
+                                    fehlende passen.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "ok": {"type": "boolean"},
+                                        "note": {
+                                            "type": "string",
+                                            "maxLength": MAX_ANSWER_CHARS,
+                                            "description": "Was sich ändern soll (Pflicht bei ok: false).",
+                                        },
+                                    },
+                                    "required": ["ok"],
+                                    "additionalProperties": false,
+                                },
+                            }),
+                        ),
+                        (
+                            "note",
+                            json!({
+                                "type": "string",
+                                "maxLength": MAX_ANSWER_CHARS,
+                                "description": "Anmerkung zur Antwort (optional).",
+                            }),
+                        ),
+                    ],
+                ),
+                &["ask_comment_id"],
+            ),
+            read_only: false,
+            destructive: false,
+            idempotent: false,
         },
     ]
 }

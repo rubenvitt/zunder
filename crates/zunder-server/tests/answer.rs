@@ -13,7 +13,9 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 use zunder_core::ids::Id;
 
-use common::{api_token, client_clock, delete_task, mcp_ok, mcp_post, ops, Auth, TestServer};
+use common::{
+    api_token, client_clock, delete_task, mcp_err, mcp_ok, mcp_post, ops, Auth, TestServer,
+};
 
 struct Setup {
     s: TestServer,
@@ -483,4 +485,142 @@ async fn authored_answers_count_as_answer() {
     assert_eq!(answer.len(), 1, "{body}");
     assert_eq!(answer[0]["author"], "zunder-app");
     assert_eq!(answer[0]["answers"], answers);
+}
+
+/// The task card (MCP Apps) answers through `answer_question` (ZUN-75): one
+/// comment of the owner with `answers`, the task back to `in_progress`, and
+/// the waiting agent gets the answer.
+#[tokio::test]
+async fn card_answers_through_mcp() {
+    let t = setup().await;
+    let task = t.task("Cache").await;
+    let (wait, question) = ask_structured(&t, &task).await;
+    let token = token_of(&wait);
+    let qid = question.to_string();
+
+    // What does not answer the question changes nothing.
+    let (code, message) = mcp_err(
+        &t.s,
+        &t.api,
+        "answer_question",
+        json!({"task_id": task, "ask_comment_id": qid, "answers": [{"selected": ["MySQL"]}]}),
+    )
+    .await;
+    assert_eq!(code, "invalid_value", "{message}");
+    assert!(message.contains("„MySQL“"), "{message}");
+    let (code, _) = mcp_err(
+        &t.s,
+        &t.api,
+        "answer_question",
+        json!({"task_id": task, "ask_comment_id": qid, "answers": [{"selected": ["SQLite"]}],
+               "verdict": "approved"}),
+    )
+    .await;
+    assert_eq!(code, "invalid_value");
+    assert_eq!(t.answer(&token, 1).await.status, StatusCode::NO_CONTENT);
+
+    let r = mcp_ok(
+        &t.s,
+        &t.api,
+        "answer_question",
+        json!({"task_id": task, "ask_comment_id": qid,
+               "answers": [{"selected": ["Postgres"], "other": " mit Replikat "}]}),
+    )
+    .await;
+    assert_eq!(r["task"]["status"], "in_progress", "{r}");
+
+    let r = t.answer(&token, 1).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let body = r.json();
+    let answer = body["answer"].as_array().unwrap();
+    assert_eq!(answer.len(), 1, "{body}");
+    assert!(answer[0]["author"].is_null(), "{body}");
+    assert_eq!(
+        answer[0]["body"],
+        "**Welches Backend?:** Postgres — mit Replikat"
+    );
+    assert_eq!(answer[0]["answers"]["ask_comment_id"], qid.as_str());
+    assert_eq!(
+        answer[0]["answers"]["answers"],
+        json!([{"selected": ["Postgres"], "other": "mit Replikat"}])
+    );
+
+    // Answered once is answered.
+    let (code, _) = mcp_err(
+        &t.s,
+        &t.api,
+        "answer_question",
+        json!({"task_id": task, "ask_comment_id": qid, "answers": [{"selected": ["SQLite"]}]}),
+    )
+    .await;
+    assert_eq!(code, "conflict");
+}
+
+#[tokio::test]
+async fn card_answers_only_the_newest_question() {
+    let t = setup().await;
+    let task = t.task("Cache").await;
+    let (_, first) = ask_structured(&t, &task).await;
+    t.update(json!({"task_id": task, "status": "in_progress"}))
+        .await;
+    let (_, second) = ask_structured(&t, &task).await;
+    assert_ne!(first, second);
+    let (code, message) = mcp_err(
+        &t.s,
+        &t.api,
+        "answer_question",
+        json!({"task_id": task, "ask_comment_id": first.to_string(),
+               "answers": [{"selected": ["SQLite"]}]}),
+    )
+    .await;
+    assert_eq!(code, "conflict", "{message}");
+    assert!(message.contains("neuere Rückfrage"), "{message}");
+}
+
+#[tokio::test]
+async fn card_approves_or_requests_changes() {
+    let t = setup().await;
+    let task = t.task("ADR").await;
+    t.update(json!({"task_id": task, "status": "feedback", "approval": {
+        "document": {"title": "ADR-0129", "markdown": "# Entwurf"},
+        "decisions": [{"text": "Ablehnung wird gemerkt"}, {"text": "Je Server fragen"}]}}))
+        .await;
+    let got = mcp_ok(&t.s, &t.api, "get_task", json!({"task_id": task})).await;
+    let qid = got["task"]["comments"].as_array().unwrap().last().unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Approving with a rejected decision is refused.
+    let (code, _) = mcp_err(
+        &t.s,
+        &t.api,
+        "answer_question",
+        json!({"task_id": task, "ask_comment_id": qid, "verdict": "approved",
+               "decisions": [{"ok": true}, {"ok": false, "note": "je Nutzer"}]}),
+    )
+    .await;
+    assert_eq!(code, "invalid_value");
+
+    let r = mcp_ok(
+        &t.s,
+        &t.api,
+        "answer_question",
+        json!({"task_id": task, "ask_comment_id": qid, "verdict": "changes",
+               "decisions": [{"ok": true}, {"ok": false, "note": "je Nutzer"}]}),
+    )
+    .await;
+    assert_eq!(r["task"]["status"], "in_progress", "{r}");
+    let got = mcp_ok(&t.s, &t.api, "get_task", json!({"task_id": task})).await;
+    let last = got["task"]["comments"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(last["answers"]["verdict"], "changes", "{last}");
+    assert_eq!(
+        last["body"],
+        "**Änderungen angefordert**\n- Je Server fragen → je Nutzer"
+    );
 }
