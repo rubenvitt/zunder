@@ -163,8 +163,23 @@ async fn task_card_resource_for_mcp_apps() {
         .collect();
     assert_eq!(
         with_card,
-        ["get_task", "create_task", "update_task", "plan_day"]
+        [
+            "get_task",
+            "create_task",
+            "update_task",
+            "plan_day",
+            "answer_question"
+        ]
     );
+    // Only the card answers a question: hosts keep the tool from the model.
+    let app_only: Vec<&str> = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["_meta"]["ui"]["visibility"] == json!(["app"]))
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(app_only, ["answer_question"]);
 }
 
 async fn r_no_session_header(s: &TestServer, t: &str) -> bool {
@@ -409,6 +424,7 @@ async fn tool_schemas_match_snapshot() {
             "plan_day",
             "goal_input",
             "done_log",
+            "answer_question",
         ]
     );
     for tool in tools.as_array().unwrap() {

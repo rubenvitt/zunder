@@ -196,6 +196,7 @@ async fn dispatch(
         "stop_flame" => stop_flame(app, args).await,
         "get_task_history" => task_history(app, args).await,
         "add_comment" => add_comment(app, source, args).await,
+        "answer_question" => answer_question(app, source, args).await,
         "list_goals" => list_goals(app, args).await,
         "create_goal" => create_goal(app, source, args).await,
         "update_goal" => update_goal(app, source, args).await,
@@ -1942,6 +1943,101 @@ async fn add_comment(app: &App, source: Source, args: &Args) -> AppResult<Value>
         .read(|s| CommentView::build(s, id))
         .ok_or_else(|| AppError::NotFound(format!("Kommentar {id} nicht gefunden.")))?;
     Ok(json!({"comment": comment}))
+}
+
+/// The owner answers the newest structured question of a task from the task
+/// card (ZUN-75). Only the card calls this tool (`_meta.ui.visibility:
+/// ["app"]`). Like the web form, it writes one comment with `answers` and
+/// the readable answer, without `author` (it is the owner's), and puts the
+/// task back to `in_progress` in the same batch, so the waiting agent gets
+/// the answer at once.
+async fn answer_question(app: &App, source: Source, args: &Args) -> AppResult<Value> {
+    let target = args.task_ref()?;
+    let ask_comment_id = args
+        .id("ask_comment_id")?
+        .ok_or_else(|| invalid("Parameter „ask_comment_id“ fehlt."))?;
+    let reply = reply_of(args)?;
+    let (id, warnings) = app
+        .mutate_atomic(source, move |state, batch| {
+            let id = target.resolve(state, false)?;
+            let task = state.task(id).expect("resolved task exists");
+            if task.status != TaskStatus::Feedback {
+                return Err(AppError::Conflict(
+                    "Diese Rückfrage ist schon beantwortet oder zurückgezogen; die Aufgabe \
+                     wartet nicht mehr auf eine Antwort."
+                        .into(),
+                ));
+            }
+            let comments = state.comments_of(id);
+            let newest = comments.iter().rev().find(|c| c.ask.is_some());
+            let Some(question) = newest.filter(|c| c.id == ask_comment_id) else {
+                return Err(AppError::Conflict(
+                    "Es gibt eine neuere Rückfrage an dieser Aufgabe; die Karte neu laden.".into(),
+                ));
+            };
+            let key = ask_comment_id.to_string();
+            let answered = comments.iter().any(|c| {
+                c.answers
+                    .as_ref()
+                    .and_then(|a| a.get("ask_comment_id"))
+                    .and_then(Value::as_str)
+                    == Some(key.as_str())
+            });
+            if answered {
+                return Err(AppError::Conflict(
+                    "Diese Rückfrage ist schon beantwortet.".into(),
+                ));
+            }
+            let ask: Ask = question
+                .ask
+                .clone()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .ok_or_else(|| invalid("Die Rückfrage ist nicht lesbar; in Zunder beantworten."))?;
+            let answers = crate::ask_reply::shape(&key, &ask, &reply).map_err(|message| {
+                AppError::BadRequest {
+                    code: "invalid_value",
+                    message,
+                }
+            })?;
+            let body = crate::ask_reply::markdown(&ask, &answers);
+            let comment = zunder_core::ids::new_id();
+            batch.set_comment(comment, fc::TASK_ID, id.to_string());
+            batch.set_comment(comment, fc::BODY, body);
+            batch.set_comment(comment, fc::ANSWERS, to_json(&answers)?);
+            batch.set_task(id, ft::STATUS, TaskStatus::InProgress);
+            Ok(id)
+        })
+        .await?;
+    task_result(app, id, &warnings)
+}
+
+/// The card's answer from the arguments of `answer_question`.
+fn reply_of(args: &Args) -> AppResult<crate::ask_reply::Reply> {
+    fn parse<T: serde::de::DeserializeOwned + Default>(
+        args: &Args,
+        key: &str,
+        form: &str,
+    ) -> AppResult<T> {
+        match args.value(key) {
+            None => Ok(T::default()),
+            Some(v) => serde_json::from_value(v.clone())
+                .map_err(|_| invalid(format!("„{key}“ muss {form} sein."))),
+        }
+    }
+    Ok(crate::ask_reply::Reply {
+        answers: parse(
+            args,
+            "answers",
+            "eine Liste [{\"selected\"?: [Text], \"other\"?: Text}] (je Frage eine)",
+        )?,
+        verdict: parse(args, "verdict", "„approved“ oder „changes“")?,
+        decisions: parse(
+            args,
+            "decisions",
+            "eine Liste [{\"ok\": true|false, \"note\"?: Text}] (je Entscheidung eine)",
+        )?,
+        note: args.str("note")?.map(str::to_owned),
+    })
 }
 
 /// Author of a comment without `author`: the name of the token or the

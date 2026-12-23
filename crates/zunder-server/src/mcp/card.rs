@@ -11,6 +11,10 @@ pub const URI: &str = "ui://zunder/task-card";
 pub const MIME_TYPE: &str = "text/html;profile=mcp-app";
 /// Tools whose result the card renders.
 pub const TOOLS: &[&str] = &["get_task", "create_task", "update_task", "plan_day"];
+/// Tools only the card calls (`_meta.ui.visibility: ["app"]`): hosts keep
+/// them out of the model's tool list, so the model cannot answer for the
+/// owner (ZUN-75).
+pub const APP_ONLY: &[&str] = &["answer_question"];
 
 /// Self-contained page (no external requests). The placeholder becomes the
 /// public URL so "In Zunder öffnen" can link to the task.

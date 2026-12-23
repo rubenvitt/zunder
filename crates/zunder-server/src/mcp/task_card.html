@@ -46,6 +46,23 @@
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .note { color: var(--muted); font-size: 12.5px; margin: 0; }
   .label { color: var(--muted); font-size: 12px; margin: 4px 2px 0; }
+  form.answer { display: grid; gap: 10px; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 4px; min-width: 0; }
+  legend { padding: 0; margin-bottom: 2px; font-weight: 600; overflow-wrap: anywhere; }
+  legend .hint, .rec { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .option { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: baseline; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+  .option:has(input:checked) { border-color: var(--accent); }
+  .option input { margin: 0; accent-color: var(--accent); }
+  .option .desc { grid-column: 2; color: var(--muted); font-size: 12.5px; }
+  input[type="text"], textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; width: 100%; }
+  textarea { resize: vertical; min-height: 2.4em; }
+  input[type="text"]:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  details { color: var(--muted); font-size: 12.5px; }
+  details > div { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; color: var(--text); }
+  summary { cursor: pointer; }
+  .decision { display: grid; gap: 4px; }
+  .decision label { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+  .decision input[type="checkbox"] { accent-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -169,7 +186,7 @@ function render() {
   for (const task of tasks) root.append(card(task));
 }
 
-function card(task) {
+function card(task, notice) {
   const closed = task.status === "done" || task.status === "dropped";
   const meta = el("dl", { class: "meta" });
   const add = (label, value) => value && meta.append(el("div", {}, el("dt", {}, label), el("dd", {}, value)));
@@ -181,7 +198,7 @@ function card(task) {
 
   const status = el("p", { class: "note", role: "status" });
   const actions = el("div", { class: "actions" });
-  const act = (label, args, primary) => el("button", { class: primary ? "primary" : null, onclick: async (e) => {
+  const act = (label, args, primary) => el("button", { type: "button", class: primary ? "primary" : null, onclick: async (e) => {
     const buttons = actions.querySelectorAll("button");
     buttons.forEach((b) => (b.disabled = true));
     status.textContent = "";
@@ -198,10 +215,35 @@ function card(task) {
 
   if (!closed) actions.append(act("Abhaken", { status: "done" }, true));
   if (!closed && task.planned_on !== today()) actions.append(act("Heute einplanen", { planned_on: today() }));
-  const open = (label, primary) => el("button", { class: primary ? "primary" : null,
-    onclick: () => request("ui/open-link", { url: taskUrl(task) }).catch((e) => (status.textContent = e.message)) }, label);
-  if (task.status === "feedback") actions.append(open("Rückfrage beantworten"));
+  const openLink = (url) => request("ui/open-link", { url }).catch((e) => (status.textContent = e.message));
+  const open = (label, primary) => el("button", { type: "button", class: primary ? "primary" : null,
+    onclick: () => openLink(taskUrl(task)) }, label);
+  const answerInZunder = task.status === "feedback" ? open("Rückfrage beantworten") : null;
+  if (answerInZunder) actions.append(answerInZunder);
   actions.append(open("In Zunder öffnen"));
+
+  // A structured question is answered right here (ZUN-75); without one the button opens Zunder.
+  const askSlot = task.status === "feedback" ? el("div", {}) : null;
+  if (askSlot) {
+    const fill = (question) => {
+      if (!question) return;
+      askSlot.replaceChildren(answerForm(task, question, {
+        openLink,
+        done: (sc) => {
+          const next = card(sc.task, "Antwort gesendet, der Agent macht weiter.");
+          article.replaceWith(next);
+        },
+      }));
+      if (answerInZunder) answerInZunder.remove();
+      // The answer is the one primary action while the question waits.
+      actions.querySelectorAll(".primary").forEach((b) => b.classList.remove("primary"));
+    };
+    if (Array.isArray(task.comments)) fill(questionOf(task));
+    else request("tools/call", { name: "get_task", arguments: { task_id: task.id } })
+      .then((res) => { const sc = res && res.structuredContent; if (sc && sc.task && sc.task.status === "feedback") fill(questionOf(sc.task)); })
+      .catch(() => {});
+  }
+  if (notice) status.textContent = notice;
 
   const article = el("article", { class: "card", "data-closed": closed },
     el("div", { class: "head" },
@@ -210,9 +252,148 @@ function card(task) {
     el("h2", { class: "title" }, task.title),
     task.status === "feedback" && task.ask_summary && el("p", { class: "ask" }, task.ask_summary),
     meta.childElementCount ? meta : null,
+    askSlot,
     actions,
     status);
   return article;
+}
+
+// ----- Rückfrage (ZUN-75) -----
+/** The newest comment with a structured question, unless it is answered already. */
+function questionOf(task) {
+  const comments = task.comments || [];
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const c = comments[i];
+    if (!c.ask) continue;
+    const answered = comments.some((x) => x.answers && x.answers.ask_comment_id === c.id);
+    return answered ? null : c;
+  }
+  return null;
+}
+
+let formSeq = 0;
+const blank = (s) => !s || !s.trim();
+
+function answerForm(task, question, { openLink, done }) {
+  const ask = question.ask;
+  const uid = `f${++formSeq}`;
+  const approval = ask.kind === "approval";
+  const questions = ask.questions || [];
+  const decisions = ask.decisions || [];
+  const status = el("p", { class: "note", role: "status" });
+  const form = el("form", { class: "answer", novalidate: true, onsubmit: (e) => e.preventDefault() });
+
+  if (!blank(ask.context)) {
+    form.append(el("details", {}, el("summary", {}, "Begründung"), el("div", {}, ask.context.trim())));
+  }
+
+  // Draft of an approval: title, link to read it (the card does not carry the draft itself).
+  if (ask.document) {
+    const doc = ask.document;
+    const read = el("button", { type: "button", onclick: () => openLink(doc.url || taskUrl(task)) },
+      doc.url ? "Entwurf öffnen" : "Entwurf in Zunder lesen");
+    form.append(el("div", { class: "actions" },
+      el("span", {}, el("strong", {}, approval ? "Entwurf: " : "Dokument: "), doc.title), read));
+  }
+
+  const qState = questions.map((q) => ({
+    selected: q.recommended !== null && q.recommended !== undefined && q.options[q.recommended] ? [q.options[q.recommended].label] : [],
+    other: "",
+  }));
+  questions.forEach((q, i) => {
+    const name = `${uid}-q${i}`;
+    const type = q.multi ? "checkbox" : "radio";
+    const withAttachment = (q.attachments && q.attachments.length) || q.options.some((o) => o.attachment);
+    const fs = el("fieldset", {},
+      el("legend", {},
+        q.header ? `${q.header}: ` : "", q.question,
+        q.multi ? el("span", { class: "hint" }, " (mehrere möglich)") : null,
+        withAttachment ? el("span", { class: "hint" }, " (Anhang in Zunder)") : null));
+    q.options.forEach((o, j) => {
+      const input = el("input", { type, name, value: o.label, checked: qState[i].selected.includes(o.label),
+        onchange: () => {
+          const picked = [...fs.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => x.value);
+          qState[i].selected = picked;
+          sync();
+        } });
+      fs.append(el("label", { class: "option" }, input,
+        el("span", {}, o.label, q.recommended === j ? el("span", { class: "rec" }, " · empfohlen") : null),
+        o.description ? el("span", { class: "desc" }, o.description) : null));
+    });
+    fs.append(el("input", { type: "text", placeholder: "Eigene Antwort (optional)", maxlength: "2000",
+      "aria-label": `Eigene Antwort zu: ${q.question}`,
+      oninput: (e) => { qState[i].other = e.target.value; sync(); } }));
+    form.append(fs);
+  });
+
+  const dState = decisions.map(() => ({ ok: true, note: "" }));
+  if (decisions.length) {
+    const fs = el("fieldset", {}, el("legend", {}, "Entscheidungen"));
+    decisions.forEach((d, i) => {
+      const note = el("input", { type: "text", placeholder: "Was soll sich ändern?", maxlength: "2000", hidden: true,
+        "aria-label": `Änderung zu: ${d.text}`,
+        oninput: (e) => { dState[i].note = e.target.value; sync(); } });
+      const box = el("input", { type: "checkbox", checked: true,
+        onchange: (e) => { dState[i].ok = e.target.checked; note.hidden = e.target.checked; sync(); } });
+      fs.append(el("div", { class: "decision" }, el("label", {}, box, el("span", {}, d.text)), note));
+    });
+    form.append(fs);
+  }
+
+  let noteText = "";
+  form.append(el("textarea", { rows: "2", maxlength: "2000", placeholder: "Anmerkung (optional)", "aria-label": "Anmerkung",
+    oninput: (e) => { noteText = e.target.value; sync(); } }));
+
+  const actions = el("div", { class: "actions" });
+  const send = (label, verdict, primary) => el("button", { type: "button", class: primary ? "primary" : null,
+    onclick: () => submit(verdict) }, label);
+  const buttons = approval
+    ? [send("Freigeben", "approved", true), send("Änderungen anfordern", "changes")]
+    : [send("Antwort senden", undefined, true)];
+  actions.append(...buttons);
+  form.append(actions, status);
+
+  const questionsComplete = () => qState.every((q) => q.selected.length > 0 || !blank(q.other));
+  const rejected = () => dState.filter((d) => !d.ok);
+  function allowed(verdict) {
+    if (!questionsComplete()) return false;
+    if (verdict === "approved") return rejected().length === 0;
+    if (verdict === "changes") return !rejected().some((d) => blank(d.note)) && (rejected().length > 0 || !blank(noteText));
+    return true;
+  }
+  function sync() {
+    buttons[0].disabled = !allowed(approval ? "approved" : undefined);
+    if (buttons[1]) buttons[1].disabled = !allowed("changes");
+  }
+  sync();
+
+  async function submit(verdict) {
+    if (!allowed(verdict)) return;
+    const args = {
+      task_id: task.id,
+      ask_comment_id: question.id,
+      answers: qState.map((q) => (blank(q.other) ? { selected: q.selected } : { selected: q.selected, other: q.other.trim() })),
+    };
+    if (approval) {
+      args.verdict = verdict;
+      args.decisions = dState.map((d) => (d.ok ? { ok: true } : { ok: false, note: d.note.trim() }));
+    }
+    if (!blank(noteText)) args.note = noteText.trim();
+    const all = form.querySelectorAll("button, input, textarea");
+    all.forEach((b) => (b.disabled = true));
+    status.textContent = "Sendet …";
+    try {
+      const res = await request("tools/call", { name: "answer_question", arguments: args });
+      const sc = res && res.structuredContent;
+      if (!res || res.isError || !sc || !sc.task) throw new Error((sc && sc.error && sc.error.message) || "Zunder hat die Antwort abgelehnt.");
+      done(sc);
+    } catch (err) {
+      status.textContent = err.message;
+      all.forEach((b) => (b.disabled = false));
+      sync();
+    }
+  }
+  return form;
 }
 </script>
 </body>
