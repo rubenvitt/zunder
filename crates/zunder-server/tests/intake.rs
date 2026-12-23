@@ -8,7 +8,7 @@ use axum::http::{header, Method, Request, StatusCode};
 use serde_json::{json, Value};
 use zunder_core::EntityKind;
 
-use common::{api_token, mcp_ok, mcp_post, Auth, TestServer, BOOTSTRAP};
+use common::{api_token, delete_task, mcp_ok, mcp_post, Auth, TestServer, BOOTSTRAP};
 
 struct Setup {
     s: TestServer,
@@ -130,7 +130,7 @@ async fn creates_an_open_task_with_reference_and_is_idempotent() {
         json!({"task_id": id, "status": "done"}),
     )
     .await;
-    mcp_ok(&t.s, &t.api, "delete_task", json!({"task_id": id})).await;
+    delete_task(&t.s, &id).await;
     let again = t.submit(&token, body).await;
     assert_eq!(again.status, StatusCode::OK);
     assert_eq!(again.json(), created);

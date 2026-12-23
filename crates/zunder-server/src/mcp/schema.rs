@@ -917,7 +917,8 @@ pub fn definitions() -> Vec<ToolDef> {
             description: "Ändert Felder einer Aufgabe (task_id oder clickup_id). Nur angegebene \
                 Felder ändern sich; null entfernt optionale Werte. Stelle und Elternaufgabe ändert \
                 move_task, Reservierungen claim_task/release_task. Für Zwischenstände und Notizen \
-                add_comment nutzen statt die Beschreibung zu überschreiben. Schließen (status done \
+                add_comment nutzen statt die Beschreibung zu überschreiben. Löschen gibt es über MCP \
+                nicht: Was wegfallen soll, bekommt status dropped. Schließen (status done \
                 oder dropped) einer Aufgabe mit offenen Unteraufgaben wird ohne force abgelehnt \
                 (Fehler open_subtasks, nichts wird geändert): erst die Unteraufgaben erledigen \
                 oder verwerfen, oder bewusst mit force: true erneut aufrufen. Wer eine \
@@ -1003,16 +1004,6 @@ pub fn definitions() -> Vec<ToolDef> {
             ),
             read_only: false,
             destructive: false,
-            idempotent: true,
-        },
-        ToolDef {
-            name: "delete_task",
-            title: "Aufgabe löschen",
-            description: "Löscht eine Aufgabe samt allen Unteraufgaben (Tombstone; bleibt im \
-                Änderungsprotokoll nachvollziehbar).",
-            input_schema: object(task_ref(), &[]),
-            read_only: false,
-            destructive: true,
             idempotent: true,
         },
         ToolDef {

@@ -9,7 +9,8 @@ use serde_json::{json, Value};
 use zunder_core::{Clock, NewTask, NodeId, OpBatch, TaskStatus};
 
 use common::{
-    api_token, mcp_call, mcp_err, mcp_ok, mcp_post, ops, tool_err, Auth, TestServer, BOOTSTRAP,
+    api_token, delete_task, mcp_call, mcp_err, mcp_ok, mcp_post, ops, tool_err, Auth, TestServer,
+    BOOTSTRAP,
 };
 
 const SNAPSHOT: &str = concat!(
@@ -402,7 +403,6 @@ async fn tool_schemas_match_snapshot() {
             "update_task",
             "defer_task",
             "move_task",
-            "delete_task",
             "search",
             "claim_task",
             "release_task",
@@ -1486,7 +1486,7 @@ async fn agents_comment_on_tasks() {
     assert_eq!(code, "invalid_arguments");
 
     // Deleting the task hides its comments; new ones are refused.
-    mcp_ok(&s, &t, "delete_task", json!({"task_id": id})).await;
+    delete_task(&s, &id).await;
     let (code, _) = mcp_err(
         &s,
         &t,
@@ -1568,13 +1568,18 @@ async fn move_and_delete() {
         json!({"task_id": child, "parent_id": parent}),
     )
     .await;
-    let r = mcp_ok(&s, &t, "delete_task", json!({"task_id": parent})).await;
-    assert_eq!(r["count"], 2);
+    // Agents cannot delete (ZUN-68): the refusal names the way via dropped,
+    // and nothing changes.
+    let (code, message) = mcp_err(&s, &t, "delete_task", json!({"task_id": parent})).await;
+    assert_eq!(code, "delete_not_allowed");
+    assert!(message.contains("dropped"), "{message}");
+    let r = mcp_ok(&s, &t, "get_task", json!({"task_id": parent})).await;
+    assert_eq!(r["task"]["progress"]["total"], 1);
+    // Deleting in the app cascades to subtasks.
+    assert_eq!(delete_task(&s, &parent).await.len(), 2);
     let (code, message) = mcp_err(&s, &t, "get_task", json!({"task_id": child})).await;
     assert_eq!(code, "not_found");
     assert!(message.contains("gelöscht"));
-    let (code, _) = mcp_err(&s, &t, "delete_task", json!({"task_id": parent})).await;
-    assert_eq!(code, "not_found");
     let r = mcp_ok(&s, &t, "filter_tasks", json!({"include_closed": true})).await;
     assert_eq!(r["count"], 0);
     // History of deleted tasks stays readable.
@@ -1673,7 +1678,7 @@ async fn create_task_with_client_ref_is_idempotent() {
     assert_eq!(r["existing"], false);
 
     // A deleted task stays the answer to its key.
-    mcp_ok(&s, &t, "delete_task", json!({"task_id": id})).await;
+    delete_task(&s, &id).await;
     let r = mcp_ok(
         &s,
         &t,
@@ -2161,7 +2166,7 @@ async fn blocked_by_in_both_directions() {
     assert_eq!(code, "invalid_arguments");
 
     // A deleted blocker no longer blocks; null clears the list.
-    mcp_ok(&s, &t, "delete_task", json!({"clickup_id": "86blk1"})).await;
+    delete_task(&s, "86blk1").await;
     let r = mcp_ok(&s, &t, "get_task", json!({"task_id": contract})).await;
     assert_eq!(r["task"]["blocked_by"].as_array().unwrap().len(), 1);
     let r = mcp_ok(
@@ -2208,7 +2213,7 @@ async fn status_follows_blockers() {
     .await;
     let r = mcp_ok(&s, &t, "get_task", json!({"task_id": contract})).await;
     assert_eq!(r["task"]["status"], "blocked");
-    mcp_ok(&s, &t, "delete_task", json!({"task_id": second})).await;
+    delete_task(&s, &second).await;
     let r = mcp_ok(&s, &t, "get_task", json!({"task_id": contract})).await;
     assert_eq!(r["task"]["status"], "open");
 
@@ -3012,7 +3017,7 @@ async fn plan_day_rejects_unknown_or_closed_task_and_writes_nothing() {
     )
     .await;
     let gone = create(&s, &t, json!({"title": "Gelöscht"})).await;
-    mcp_ok(&s, &t, "delete_task", json!({"task_id": gone})).await;
+    delete_task(&s, &gone).await;
     let unknown = zunder_core::ids::new_id().to_string();
 
     let cases = [

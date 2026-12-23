@@ -112,6 +112,11 @@ pub fn list() -> Value {
     json!({"tools": tools().iter().map(ToolDef::to_json).collect::<Vec<_>>()})
 }
 
+/// Tool that agents could once call and no longer may (ZUN-68): deleting
+/// cascades to all subtasks and cannot be undone over MCP, so it stays in the
+/// app. Its name answers with a hint instead of „unknown tool“.
+const REMOVED_DELETE_TASK: &str = "delete_task";
+
 /// Runs a tool and returns the `tools/call` result (`None` for an unknown
 /// tool). Errors become results with `isError: true`.
 pub async fn call(
@@ -121,6 +126,14 @@ pub async fn call(
     name: &str,
     args: Map<String, Value>,
 ) -> Option<Value> {
+    if name == REMOVED_DELETE_TASK {
+        return Some(tool_result(Err(AppError::BadRequest {
+            code: "delete_not_allowed",
+            message: "Agenten löschen keine Aufgaben: Setze sie stattdessen mit update_task auf \
+                      status: dropped; endgültig löschen kann nur der Mensch in der App."
+                .to_owned(),
+        })));
+    }
     let def = tools().iter().find(|t| t.name == name)?;
     let args = Args::new(args);
     let result = match refuse_server_fields(&args)
@@ -181,7 +194,6 @@ async fn dispatch(
         "upload_attachment" => upload_attachment(app, user_id, args).await,
         "defer_task" => defer_task(app, source, args).await,
         "move_task" => move_task(app, source, args).await,
-        "delete_task" => delete_task(app, source, args).await,
         "search" => search_all(app, args).await,
         "claim_task" => claim_task(app, source, args).await,
         "release_task" => release_task(app, source, args).await,
@@ -1773,22 +1785,6 @@ async fn move_task(app: &App, source: Source, args: &Args) -> AppResult<Value> {
         })
         .await?;
     task_result(app, id, &warnings)
-}
-
-async fn delete_task(app: &App, source: Source, args: &Args) -> AppResult<Value> {
-    let target = args.task_ref()?;
-    let (deleted, _) = app
-        .mutate_atomic(source, move |state, batch| {
-            let id = target.resolve(state, false)?;
-            batch.delete_cascade(state, EntityKind::Task, id);
-            Ok(batch
-                .ops()
-                .iter()
-                .map(|op| op.entity_id)
-                .collect::<Vec<_>>())
-        })
-        .await?;
-    Ok(json!({"deleted": deleted, "count": deleted.len()}))
 }
 
 async fn claim_task(app: &App, source: Source, args: &Args) -> AppResult<Value> {

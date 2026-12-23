@@ -681,7 +681,7 @@
       "readOnlyHint": false,
       "title": "Aufgabe ändern"
     },
-    "description": "Ändert Felder einer Aufgabe (task_id oder clickup_id). Nur angegebene Felder ändern sich; null entfernt optionale Werte. Stelle und Elternaufgabe ändert move_task, Reservierungen claim_task/release_task. Für Zwischenstände und Notizen add_comment nutzen statt die Beschreibung zu überschreiben. Schließen (status done oder dropped) einer Aufgabe mit offenen Unteraufgaben wird ohne force abgelehnt (Fehler open_subtasks, nichts wird geändert): erst die Unteraufgaben erledigen oder verwerfen, oder bewusst mit force: true erneut aufrufen. Wer eine wiederkehrende Aufgabe (recurrence) erledigt oder verwirft, schließt nur diese Instanz: Der Server legt die nächste an (neue Fälligkeit nach dem Rhythmus, gleiche Stelle, ohne Unteraufgaben und Kommentare) und nennt sie im Ergebnis unter next_task; die Serie endet mit recurrence: null.",
+    "description": "Ändert Felder einer Aufgabe (task_id oder clickup_id). Nur angegebene Felder ändern sich; null entfernt optionale Werte. Stelle und Elternaufgabe ändert move_task, Reservierungen claim_task/release_task. Für Zwischenstände und Notizen add_comment nutzen statt die Beschreibung zu überschreiben. Löschen gibt es über MCP nicht: Was wegfallen soll, bekommt status dropped. Schließen (status done oder dropped) einer Aufgabe mit offenen Unteraufgaben wird ohne force abgelehnt (Fehler open_subtasks, nichts wird geändert): erst die Unteraufgaben erledigen oder verwerfen, oder bewusst mit force: true erneut aufrufen. Wer eine wiederkehrende Aufgabe (recurrence) erledigt oder verwirft, schließt nur diese Instanz: Der Server legt die nächste an (neue Fälligkeit nach dem Rhythmus, gleiche Stelle, ohne Unteraufgaben und Kommentare) und nennt sie im Ergebnis unter next_task; die Serie endet mit recurrence: null.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1303,33 +1303,6 @@
     },
     "name": "move_task",
     "title": "Aufgabe verschieben"
-  },
-  {
-    "annotations": {
-      "destructiveHint": true,
-      "idempotentHint": true,
-      "openWorldHint": false,
-      "readOnlyHint": false,
-      "title": "Aufgabe löschen"
-    },
-    "description": "Löscht eine Aufgabe samt allen Unteraufgaben (Tombstone; bleibt im Änderungsprotokoll nachvollziehbar).",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "clickup_id": {
-          "description": "ClickUp-ID einer importierten Aufgabe (statt task_id).",
-          "type": "string"
-        },
-        "task_id": {
-          "description": "ID der Aufgabe oder ihre Kennung wie „ZUN-42“. Alternativ clickup_id angeben.",
-          "type": "string"
-        }
-      },
-      "required": [],
-      "type": "object"
-    },
-    "name": "delete_task",
-    "title": "Aufgabe löschen"
   },
   {
     "annotations": {

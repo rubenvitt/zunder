@@ -224,7 +224,7 @@ Modi sind Sichten auf dieselben Daten, keine getrennten Apps.
 
 **Weitere ClickUp-Clients**
 
-- Die bestehende iOS/watchOS-Capture-App **Funke** schreibt heute direkt nach ClickUp und bricht beim harten Schnitt. Vor E3 wird entschieden: Task-Pfad auf die Zunder-Sync-API umhängen oder Funke durch die Tauri-App (E4) ablösen.
+- Die bestehende iOS/watchOS-Capture-App **Funke** schreibt heute direkt nach ClickUp und bricht beim harten Schnitt. Vor E3 wird entschieden: Task-Pfad auf die Zunder-Sync-API umhängen oder Funke durch die Tauri-App (E4) ablösen. Entschieden am 12.10.2026: umhängen (siehe [`umstieg.md`](../../umstieg.md#funke)).
 
 **Ablauf am Umstiegstag**
 

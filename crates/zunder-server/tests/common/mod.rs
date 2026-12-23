@@ -282,3 +282,39 @@ pub async fn api_token(server: &TestServer, name: &str) -> String {
         .unwrap()
         .token
 }
+
+/// Deletes a task with all subtasks the way the app does (a sync push), now
+/// that agents cannot delete over MCP (ZUN-68). `task` is an ID, a ref like
+/// „ZUN-1“ or a ClickUp ID, resolved through `get_task`.
+pub async fn delete_task(server: &TestServer, task: &str) -> Vec<zunder_core::ids::Id> {
+    let token = api_token(server, "delete-helper").await;
+    let mut found = mcp_call(
+        server,
+        &token,
+        "get_task",
+        serde_json::json!({"task_id": task}),
+    )
+    .await;
+    if found["isError"] == true {
+        found = mcp_call(
+            server,
+            &token,
+            "get_task",
+            serde_json::json!({"clickup_id": task}),
+        )
+        .await;
+    }
+    let id = tool_ok(&found)["task"]["id"].as_str().unwrap().to_owned();
+    let id = zunder_core::ids::Id::parse(&id).unwrap();
+    let mut clock = client_clock();
+    let ops = server.app.read(|state| {
+        ops(&mut clock, |b| {
+            b.delete_cascade(state, zunder_core::EntityKind::Task, id);
+        })
+    });
+    let deleted = ops.iter().map(|op| op.entity_id).collect::<Vec<_>>();
+    let r = server.push(Auth::Bearer(BOOTSTRAP), &ops).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["rejected"], serde_json::json!([]), "{}", r.text());
+    deleted
+}
