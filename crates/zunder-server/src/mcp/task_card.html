@@ -63,6 +63,33 @@
   .decision { display: grid; gap: 4px; }
   .decision label { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
   .decision input[type="checkbox"] { accent-color: var(--accent); }
+  /* Heute-Liste (ZUN-80): rows instead of a stack of cards. */
+  .today { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .today-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+  .today-head strong { color: var(--text); font-size: 13px; }
+  .today-head .count { margin-left: auto; font-family: var(--mono); }
+  .today ul { list-style: none; margin: 0; padding: 0; }
+  .row { border-top: 1px solid var(--border); padding: 6px 10px 6px 8px; display: grid; gap: 4px; }
+  .row:first-child { border-top: 0; }
+  .row[data-focus] { background: var(--surface-2); }
+  .line { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; min-width: 0; }
+  .check { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1.5px solid var(--border-strong); background: transparent; display: grid; place-items: center; font-size: 11px; line-height: 1; color: var(--accent-text); }
+  .check:hover { border-color: var(--accent); }
+  .row[data-closed] .check { background: var(--accent); border-color: var(--accent); }
+  .row-main { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+  .row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; background: none; border: 0; padding: 0; color: var(--text); font-size: 14px; text-align: left; cursor: pointer; }
+  .row-title:hover { text-decoration: underline; }
+  .row[data-closed] .row-title { text-decoration: line-through; color: var(--muted); }
+  .row .ref, .tag { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+  .tag { border: 1px solid var(--border-strong); border-radius: 999px; padding: 0 6px; }
+  .row-side { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .row-sub { margin-left: 26px; display: flex; gap: 8px; align-items: baseline; min-width: 0; font-size: 12.5px; color: var(--muted); }
+  .row-sub .ask { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .row-sub button { font-size: 12px; padding: 1px 8px; }
+  .row-ask { margin-left: 26px; padding-top: 6px; }
+  .row-ask form.answer { border-bottom: 0; padding-bottom: 4px; }
+  .row > .note:empty { display: none; }
+  .row > .note { margin-left: 26px; }
 </style>
 </head>
 <body>
@@ -177,10 +204,13 @@ function render() {
     root.append(el("p", { class: "note" }, data.error.message));
     return;
   }
+  if (data && data.today) {
+    root.append(todayList(data));
+    return;
+  }
   const tasks = tasksOf(data);
-  if (data && data.today) root.append(el("p", { class: "label" }, `Heute, ${formatDue(data.date)}`));
   if (!tasks.length) {
-    root.append(el("p", { class: "note" }, data && data.today ? "Heute ist nichts geplant." : "Keine Aufgabe."));
+    root.append(el("p", { class: "note" }, "Keine Aufgabe."));
     return;
   }
   for (const task of tasks) root.append(card(task));
@@ -256,6 +286,114 @@ function card(task, notice) {
     actions,
     status);
   return article;
+}
+
+// ----- Heute-Liste (ZUN-80) -----
+const isClosed = (task) => task.status === "done" || task.status === "dropped";
+
+/** plan_day: one compact list, focus on top, one row per task. */
+function todayList(result) {
+  const tasks = tasksOf(result);
+  const focusId = result.today.focus && result.today.focus.id;
+  const count = el("span", { class: "count" });
+  const updateCount = () => {
+    const done = tasks.filter(isClosed).length;
+    count.textContent = tasks.length ? `${done}/${tasks.length}` : "";
+  };
+  updateCount();
+  const list = el("ul", {});
+  tasks.forEach((task, i) => list.append(row(task, {
+    focus: task.id === focusId,
+    changed: (next) => { tasks[i] = next; updateCount(); },
+  })));
+  return el("section", { class: "today", "aria-label": "Heute" },
+    el("div", { class: "today-head" }, el("strong", {}, "Heute"), el("span", {}, formatDue(result.date)), count),
+    tasks.length ? list : el("p", { class: "note", style: "padding: 8px 12px" }, "Heute ist nichts geplant."));
+}
+
+function row(task, opts, notice) {
+  const closed = isClosed(task);
+  const status = el("p", { class: "note", role: "status" }, notice || "");
+  const openLink = (url) => request("ui/open-link", { url }).catch((e) => (status.textContent = e.message));
+  const replace = (next, note) => {
+    opts.changed(next);
+    const fresh = row(next, opts, note);
+    li.replaceWith(fresh);
+    return fresh;
+  };
+
+  // Abhaken, and undo by clicking again.
+  const check = el("button", { type: "button", class: "check", "aria-pressed": closed ? "true" : "false",
+    "aria-label": closed ? `Wieder öffnen: ${task.title}` : `Abhaken: ${task.title}`,
+    title: closed ? "Wieder öffnen" : "Abhaken",
+    onclick: async () => {
+      check.disabled = true;
+      status.textContent = "";
+      try {
+        const res = await request("tools/call", { name: "update_task",
+          arguments: { task_id: task.id, status: closed ? "open" : "done" } });
+        const sc = res && res.structuredContent;
+        if (!res || res.isError || !sc || !sc.task) throw new Error((sc && sc.error && sc.error.message) || "Zunder hat die Änderung abgelehnt.");
+        replace(sc.task).querySelector(".check").focus();
+      } catch (err) {
+        status.textContent = err.message;
+        check.disabled = false;
+      }
+    } }, closed ? "✓" : "");
+
+  const side = el("span", { class: "row-side" });
+  if (opts.focus) side.append(el("span", { class: "tag" }, "Fokus"));
+  if (task.status !== "open" && !closed && task.status !== "feedback") side.append(el("span", {}, STATUS[task.status] || task.status));
+  // The list is today: a due date only says something when it is another day.
+  if (task.due && !String(task.due).startsWith(today())) side.append(el("span", {}, formatDue(task.due)));
+
+  const line = el("div", { class: "line" }, check,
+    el("span", { class: "row-main" },
+      task.ref ? el("span", { class: "ref" }, task.ref) : null,
+      el("button", { type: "button", class: "row-title", title: `${task.title} · In Zunder öffnen`,
+        onclick: () => openLink(taskUrl(task)) }, task.title)),
+    side);
+
+  const li = el("li", { class: "row", "data-closed": closed, "data-focus": opts.focus }, line);
+
+  // A waiting question is only hinted at; the form opens on click.
+  if (task.status === "feedback") {
+    const slot = el("div", { class: "row-ask", hidden: true });
+    let loaded = false;
+    const toggle = el("button", { type: "button", "aria-expanded": "false", onclick: async () => {
+      const open = slot.hidden;
+      slot.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = open ? "Zuklappen" : "Beantworten";
+      if (!open || loaded) return;
+      slot.replaceChildren(el("p", { class: "note" }, "Lädt …"));
+      try {
+        const res = await request("tools/call", { name: "get_task", arguments: { task_id: task.id } });
+        const sc = res && res.structuredContent;
+        const full = sc && sc.task;
+        const question = full && full.status === "feedback" ? questionOf(full) : null;
+        loaded = true;
+        if (!question) {
+          slot.replaceChildren(el("div", { class: "actions" },
+            el("span", { class: "note" }, "Diese Rückfrage hat keine Antwortauswahl."),
+            el("button", { type: "button", onclick: () => openLink(taskUrl(task)) }, "In Zunder beantworten")));
+          return;
+        }
+        slot.replaceChildren(answerForm(full, question, {
+          openLink,
+          done: (res) => replace(res.task, "Antwort gesendet, der Agent macht weiter."),
+        }));
+      } catch (err) {
+        slot.replaceChildren(el("p", { class: "note" }, err.message));
+      }
+    } }, "Beantworten");
+    li.append(el("div", { class: "row-sub" },
+      el("span", {}, "Rückfrage:"),
+      el("span", { class: "ask", title: task.ask_summary || "" }, task.ask_summary || "wartet auf deine Antwort"),
+      toggle), slot);
+  }
+  li.append(status);
+  return li;
 }
 
 // ----- Rückfrage (ZUN-75) -----
