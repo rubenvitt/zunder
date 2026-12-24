@@ -7,7 +7,7 @@ import { openCommitments } from "../sync/commitments";
 import { dayLoads, dueOnDay, type DayLoad } from "../sync/dayload";
 import { pickFocus, type Focus } from "../sync/focus";
 import { awaitsAnswer } from "../sync/handback";
-import { compareTasks, isClosed, isDevLocation, isFlameRunning, isHiddenByAge, statusChangedMs, weightRank } from "../sync/derived";
+import { compareTasks, isClosed, isDevLocation, isFlameRunning, isHiddenByAge, rootOf, statusChangedMs, weightRank } from "../sync/derived";
 import { todayList } from "../sync/planning";
 import type { Location, Task } from "../sync/types";
 import { data, now, taskIndex } from "./store";
@@ -19,13 +19,22 @@ export function sortForList(tasks: Task[]): Task[] {
   return [...open, ...closed];
 }
 
+/**
+ * A done root in a dev project stays on the board past the 3-day window while something below it
+ * is still open; otherwise its open subtasks (a question, a PR in review) would vanish with it.
+ */
+function keptByOpenWork(t: Task): boolean {
+  const index = taskIndex();
+  return t.status === "done" && !index.isDeleted(t) && isDevLocation(index.location(t), (id) => data.projects[id]) && index.hasOpenDescendants(t.id);
+}
+
 function visibleRoots(filter: (t: Task) => boolean): Task[] {
   const index = taskIndex();
   const nowMs = now();
   const out: Task[] = [];
   for (const t of index.byId.values()) {
-    if (!index.isRoot(t) || !index.isVisible(t, nowMs)) continue;
-    if (filter(t)) out.push(t);
+    if (!index.isRoot(t) || !filter(t)) continue;
+    if (index.isVisible(t, nowMs) || keptByOpenWork(t)) out.push(t);
   }
   return out;
 }
@@ -37,7 +46,7 @@ function archivedDone(filter: (t: Task) => boolean): Task[] {
   const out: Task[] = [];
   for (const t of index.byId.values()) {
     if (t.status !== "done" || !index.isRoot(t) || index.isDeleted(t) || !isHiddenByAge(t, nowMs)) continue;
-    if (filter(t)) out.push(t);
+    if (filter(t) && !keptByOpenWork(t)) out.push(t);
   }
   // Full HLC, not just its wall time: tasks closed in the same millisecond keep their order.
   return out.sort((a, b) => compareHlc(b.status_hlc, a.status_hlc) || compareTasks(a, b));
@@ -106,6 +115,22 @@ export function feedbackTasks(): Task[] {
   const out: Task[] = [];
   for (const t of index.byId.values()) if (t.status === "feedback" && !index.isDeleted(t) && inDev(t)) out.push(t);
   return out.sort((a, b) => compareHlc(a.status_hlc, b.status_hlc) || compareTasks(a, b));
+}
+
+/**
+ * Root tasks of all open Rückfragen, hidden roots (closed long ago) included: the bar "Wartet auf
+ * dich" lists what the badge counts. Limited to `projectIds` when given.
+ */
+export function askingRoots(projectIds?: Set<string>): Task[] {
+  const index = taskIndex();
+  const roots = new Map<string, Task>();
+  for (const t of feedbackTasks()) {
+    const loc = index.location(t);
+    if (projectIds && !(loc.kind === "project" && projectIds.has(loc.id))) continue;
+    const root = rootOf(t, index.lookup);
+    roots.set(root.id, root);
+  }
+  return [...roots.values()];
 }
 
 /** Archive of the Dev board, limited to `projectIds` when given. */

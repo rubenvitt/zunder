@@ -11,7 +11,7 @@ import { PROJECT_STATUS_LABELS } from "../labels";
 import { createTask, updateProject } from "../state/actions";
 import { navigate, route } from "../state/router";
 import { areaList, data, projectList } from "../state/store";
-import { archivedAt, openCountsByPlace, tasksAt } from "../state/selectors";
+import { archivedAt, askingRoots, openCountsByPlace, tasksAt } from "../state/selectors";
 import { registerList, setStructureEdit, toggleTree, treeHidden } from "../state/ui";
 
 export function StructureView() {
@@ -278,6 +278,7 @@ function ProjectPanel(props: { project: Project }) {
       <Show when={board()} fallback={<ProjectList tasks={tasks()} name={props.project.name} filter={filter} />}>
         <Board
           tasks={boardTasks()}
+          askingRoots={filter.apply(askingRoots(new Set([props.project.id])))}
           dev={dev()}
           label={`Board ${props.project.name}`}
           filtered={filter.active()}

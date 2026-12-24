@@ -14,7 +14,7 @@ import type { ApiToken, CreatedIntakeChannel, CreatedToken, Device, IntakeChanne
 import { flame } from "../state/actions";
 import { navigate, route } from "../state/router";
 import { api, areaList, data, now, projectList, taskIndex } from "../state/store";
-import { devArchive, devProjectIds, devTasks, phoenixTasks } from "../state/selectors";
+import { askingRoots, devArchive, devProjectIds, devTasks, phoenixTasks } from "../state/selectors";
 import { copyText, devProjectFilter, registerList, setDevProjectFilter, setStructureEdit, toast } from "../state/ui";
 import { PLAIN_INPUT } from "../components/inputs";
 
@@ -79,6 +79,7 @@ export function DevView() {
         <TaskFilterBar state={filter} types shown={tasks().length} total={inProjects().length} label="Dev-Board" />
         <Board
           tasks={tasks()}
+          askingRoots={filter.apply(askingRoots(selected().size === 0 ? undefined : selected()))}
           dev
           devDetails
           label="Dev-Board"

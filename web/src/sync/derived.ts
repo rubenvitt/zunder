@@ -265,6 +265,11 @@ export class TaskIndex {
     return !this.isDeleted(task) && !isHiddenByAge(task, nowMs);
   }
 
+  /** A live task below this one (any depth) is neither done nor dropped. */
+  hasOpenDescendants(id: string): boolean {
+    return this.descendantsOf(id).some((t) => !isClosed(t.status) && !this.isDeleted(t));
+  }
+
   isRoot(task: Task): boolean {
     return !task.parent_id || !this.byId.has(task.parent_id);
   }

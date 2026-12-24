@@ -98,6 +98,19 @@ describe("TaskIndex", () => {
     expect(withDeleted.isDeleted(withDeleted.byId.get("c")!)).toBe(false);
   });
 
+  it("finds open work at any depth, deleted branches excluded", () => {
+    expect(index.hasOpenDescendants("root")).toBe(true);
+    expect(index.hasOpenDescendants("b")).toBe(false);
+    // Only the grandchild "b" is still open.
+    const deep = new TaskIndex(tasksFrom([...ops, op("task", "a", "status", "done", 20)]));
+    expect(deep.hasOpenDescendants("root")).toBe(true);
+    const closed = new TaskIndex(tasksFrom([...ops, op("task", "a", "status", "done", 20), op("task", "b", "status", "dropped", 21)]));
+    expect(closed.hasOpenDescendants("root")).toBe(false);
+    // "b" is open, but below a deleted task.
+    const gone = new TaskIndex(tasksFrom([...ops, op("task", "a", "deleted", true, 20)]));
+    expect(gone.hasOpenDescendants("root")).toBe(false);
+  });
+
   it("survives parent cycles", () => {
     const cyc = new TaskIndex(
       tasksFrom([
