@@ -146,6 +146,8 @@ Ein Ziel nennt seine Timing-Projekte in timing_projects (ohne Unterprojekte, nie
 Flammen-Projekt); Claude pflegt das und bucht fehlende Zeit in Timing nach, statt zu raten. \
 Input und Logbuch liest man mit goal_input (Züge, Flammen- und Timing-Minuten je Ziel und Woche) und \
 done_log (erledigt und daran gearbeitet je Tag); sachlich spiegeln, nicht bewerten. \
+Fokus der Woche: set_week_focus schreibt nur Laterne (aus der Feuer-Notiz der Woche); Heute \
+zeigt ihn an. Nicht von Hand setzen, sondern in Laterne ändern. \
 Abgelehnte Änderungen kommen mit deutscher Begründung zurück; nichts wird still verworfen.";
 
 /// The `/mcp` route (without state).

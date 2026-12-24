@@ -33,6 +33,7 @@ use crate::settings::{
 };
 use crate::suggest::{EvalRequest, JevEval, JevSettings, JevUpdate, Suggestion};
 use crate::timing::TimingProject;
+use crate::week_focus::WeekFocus;
 
 /// Body limit of `/api` requests except push.
 pub const API_BODY_LIMIT: usize = 64 * 1024;
@@ -84,6 +85,7 @@ pub fn routes() -> Router<App> {
         .route("/jev", get(jev_status))
         .route("/pr-status", post(pr_status))
         .route("/goal-hours", get(goal_hours))
+        .route("/week-focus", get(week_focus))
         .route(
             "/files",
             post(upload_file).layer(DefaultBodyLimit::max(files::MAX_FILE_BYTES)),
@@ -642,6 +644,15 @@ async fn goal_hours(
         None => zunder_core::IsoWeek::of(crate::app::local_today()),
     };
     Ok(Json(app.goal_hours(week).await))
+}
+
+/// Fokus der Woche for Heute (VCP-166): `null` unless it is the current
+/// week's. Read-only; Laterne writes it with the MCP tool `set_week_focus`.
+async fn week_focus(
+    State(app): State<App>,
+    _principal: Principal,
+) -> AppResult<Json<Option<WeekFocus>>> {
+    Ok(Json(app.current_week_focus().await?))
 }
 
 async fn jev_status(

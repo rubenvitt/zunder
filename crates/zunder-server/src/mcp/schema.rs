@@ -6,6 +6,7 @@
 //! Schemas avoid top-level `oneOf`/`anyOf`, which several clients reject;
 //! "`task_id` or `clickup_id`" is described in words and checked at runtime.
 
+use crate::week_focus::MAX_WEEK_FOCUS_CHARS;
 use serde_json::{json, Map, Value};
 use zunder_core::ask::{
     MAX_ANSWER_CHARS, MAX_ASK_CONTEXT_CHARS, MAX_ASK_DECISIONS, MAX_ASK_DECISION_CHARS,
@@ -639,6 +640,13 @@ const WEEK_BALANCE: &str = "Wochenbilanz: zählt die in einer ISO-Woche erledigt
     Sonntag. Ergebnis: week, from und to (Montag und Sonntag, JJJJ-MM-TT), total, by_weight \
     (brand, glut, rauch, asche, none = ohne Gewicht) und by_for_whom (mich, uns, andere, none = \
     ohne Angabe). Für Wochenrückblick und Feuer-Review: sachlich spiegeln, nicht bewerten.";
+
+const SET_WEEK_FOCUS: &str = "Fokus der Woche setzen: Laterne schreibt hier den Fokus (das \
+    Feuer-Ziel) der laufenden ISO-Woche, Zunder zeigt ihn in Heute nur an. Es gibt genau einen \
+    Fokus, jeder Aufruf überschreibt ihn; text null oder leer löscht ihn. url verlinkt die Woche \
+    in Laterne. Heute zeigt den Fokus nur, solange week die laufende Woche in der Zeitzone des \
+    Servers ist. Gepflegt wird der Fokus nur in Laterne (Feuer-Notiz der Woche), nicht hier \
+    von Hand. Ergebnis: week_focus mit week, text, url, updated_at oder null.";
 
 const LIST_GOALS: &str = "Listet die Ziele mit allen Feldern (id, name, emoji, lead = Leitkennzahl in Worten, \
     lead_per_week = Züge pro Woche für das stille Häkchen, storm = Bezeichnung des Feuersturms, starts_on, ends_on, state, rank). Ziele \
@@ -1429,6 +1437,32 @@ pub fn definitions() -> Vec<ToolDef> {
                 &[],
             ),
             read_only: true,
+            destructive: false,
+            idempotent: true,
+        },
+        ToolDef {
+            name: "set_week_focus",
+            title: "Fokus der Woche setzen",
+            description: SET_WEEK_FOCUS,
+            input_schema: object(
+                vec![
+                    ("week", string("ISO-Woche JJJJ-Www, z. B. 2026-W52 (Pflicht).")),
+                    (
+                        "text",
+                        json!({
+                            "type": ["string", "null"],
+                            "maxLength": MAX_WEEK_FOCUS_CHARS,
+                            "description": "Der Fokus in einem Satz, ohne Markdown (Pflicht); null oder leer löscht ihn.",
+                        }),
+                    ),
+                    (
+                        "url",
+                        nullable_string("http(s)-Link zur Woche in Laterne (optional)."),
+                    ),
+                ],
+                &["week", "text"],
+            ),
+            read_only: false,
             destructive: false,
             idempotent: true,
         },

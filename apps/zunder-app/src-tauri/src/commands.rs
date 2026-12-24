@@ -234,6 +234,14 @@ pub async fn goal_hours(
     client.goal_hours(week.as_deref()).await
 }
 
+/// `GET /api/week-focus` with the stored token: Fokus der Woche from
+/// Laterne (VCP-166), `null` unless it is the current week's.
+#[tauri::command]
+pub async fn week_focus(state: State<'_, AppState>) -> Result<serde_json::Value, Error> {
+    let client = state.syncer.client(&state.store)?;
+    client.week_focus().await
+}
+
 /// `GET /api/tasks/{id}/suggestion`: Jev's stored proposal or `null`.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn task_suggestion(

@@ -7,6 +7,7 @@ import { createTaskFilter, NoMatches, TaskFilterBar } from "../components/TaskFi
 import { TodayFocus, todayFocus } from "../components/TodayFocus";
 import { createTodayDrag, TodayOrder } from "../components/TodayOrder";
 import { WeekMirror } from "../components/WeekMirror";
+import { WeekFocusLine } from "../components/WeekFocusLine";
 import { DayPreview, openDayTasks, previewLoads } from "../components/DayPreview";
 import type { DeferTarget } from "../sync/defer";
 import type { Task } from "../sync/types";
@@ -108,6 +109,7 @@ export function TodayView() {
           </span>
         </Show>
       </header>
+      <WeekFocusLine />
       <Show when={boxShown()}>
         <TodayFocus state={focus()} drag={drag} actions={todayRowActions} swipe={todaySwipe} />
       </Show>

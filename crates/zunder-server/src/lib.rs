@@ -50,6 +50,7 @@ pub mod suggest;
 pub mod telemetry;
 pub mod timing;
 pub mod views;
+pub mod week_focus;
 pub mod worktime;
 
 use std::future::IntoFuture;

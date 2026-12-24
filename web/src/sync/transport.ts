@@ -34,6 +34,7 @@ import type {
   TimingSettings,
   TimingSettingsUpdate,
   UploadedFile,
+  WeekFocus,
 } from "./types";
 
 /** The server answered with an error status. */
@@ -131,6 +132,8 @@ export interface ApiClient {
   prStatus(urls: string[]): Promise<PrStatuses>;
   /** Timing hours per goal for an ISO week (default: this week on the server; browser and app). */
   goalHours(week?: string): Promise<GoalHours>;
+  /** Fokus der Woche from Laterne, null unless it is the current week's (browser and app). */
+  weekFocus(): Promise<WeekFocus | null>;
   calendarSettings(): Promise<CalendarSettings>;
   /** Creates the feed token; an existing one stops working. */
   createCalendarFeed(): Promise<CreatedCalendarFeed>;
@@ -358,6 +361,10 @@ export class HttpTransport implements SyncTransport, ApiClient {
 
   goalHours(week?: string): Promise<GoalHours> {
     return this.request("GET", week ? `/api/goal-hours?week=${encodeURIComponent(week)}` : "/api/goal-hours");
+  }
+
+  weekFocus(): Promise<WeekFocus | null> {
+    return this.request<WeekFocus | null>("GET", "/api/week-focus").then((f) => f ?? null);
   }
 
   calendarSettings(): Promise<CalendarSettings> {
