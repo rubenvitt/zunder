@@ -101,7 +101,10 @@ in seiner Ausgabe. Nach 2 Std. Abbruch einfach neu starten. Meldet er HTTP 410 (
 oder Antwort schon ausgeliefert), die Antwort mit get_task lesen; einen neuen Token gibt update_task \
 mit status: feedback (ohne questions/approval, sonst entsteht eine zweite Frage). \
 blocked bleibt für Warten auf andere Aufgaben, Dienste oder Dritte; review \
-heißt: PR wartet auf Review. Phönix: phoenix markiert Feuer-Schritte und Flammen einer ISO-Woche; \
+heißt: PR wartet auf Review. Auf review setzt ein Agent nur, wenn er wirklich sicher ist: Auftrag \
+vollständig umgesetzt, Prüfungen gelaufen und grün, keine offenen Fragen. Das sagt er mit \
+review_confidence: high; ohne lehnt der Server mit review_unsure ab und ändert nichts. Bei Zweifeln \
+bleibt die Aufgabe in_progress, oder er fragt mit feedback. Phönix: phoenix markiert Feuer-Schritte und Flammen einer ISO-Woche; \
 start_flame/stop_flame messen Deep-Work-Blöcke (mit Timing, falls angebunden). \
 Zeitangaben: due als JJJJ-MM-TT oder RFC 3339 mit Offset, remind_at als RFC 3339. \
 Wiederkehrende Aufgaben: recurrence ist der Rhythmus (every, unit day/week/month/year, \

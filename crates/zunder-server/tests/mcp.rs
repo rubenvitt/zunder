@@ -731,6 +731,108 @@ async fn feedback_needs_a_summary() {
 }
 
 #[tokio::test]
+async fn review_needs_a_sure_agent() {
+    let (s, t) = setup().await;
+    let (_, dev, std_project) = structure(&s, &t).await;
+    let task = create(
+        &s,
+        &t,
+        json!({"title": "Umbau", "status": "in_progress", "location": {"kind": "project", "id": dev}}),
+    )
+    .await;
+
+    // Without a statement, or with doubts, nothing changes (the plan neither).
+    for confidence in [Value::Null, json!("medium"), json!("low")] {
+        let (code, message) = mcp_err(
+            &s,
+            &t,
+            "update_task",
+            json!({"task_id": task, "status": "review", "plan": "Fertig?", "review_confidence": confidence}),
+        )
+        .await;
+        assert_eq!(code, "review_unsure");
+        assert!(message.contains("review_confidence"), "{message}");
+        assert!(message.contains("feedback"), "{message}");
+    }
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "review", "review_confidence": "ja"}),
+    )
+    .await;
+    assert_eq!(code, "invalid_arguments");
+    // `force` is for open subtasks; it does not stand in for the statement.
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "review", "force": true}),
+    )
+    .await;
+    assert_eq!(code, "review_unsure");
+    let r = mcp_ok(&s, &t, "get_task", json!({"task_id": task})).await;
+    assert_eq!(r["task"]["status"], "in_progress");
+    assert_eq!(r["task"]["plan"], Value::Null);
+
+    let r = mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "review", "review_confidence": "high"}),
+    )
+    .await;
+    assert_eq!(r["task"]["status"], "review");
+    // Already in review: repeating the status needs no new statement.
+    mcp_ok(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": task, "status": "review", "plan": "PR offen"}),
+    )
+    .await;
+
+    // New tasks and subtasks are no way around it.
+    for args in [
+        json!({"title": "Neu", "status": "review", "location": {"kind": "project", "id": dev}}),
+        json!({"title": "Teil", "status": "review", "parent_id": task}),
+    ] {
+        let (code, _) = mcp_err(&s, &t, "create_task", args).await;
+        assert_eq!(code, "review_unsure");
+    }
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "decompose_task",
+        json!({"task_id": task, "subtasks": [{"title": "A"}, {"title": "B", "status": "review"}]}),
+    )
+    .await;
+    assert_eq!(code, "review_unsure");
+    let r = mcp_ok(&s, &t, "get_task", json!({"task_id": task})).await;
+    assert_eq!(r["task"]["subtasks"], json!([]));
+
+    // Outside a dev project the reason stays `dev_only`.
+    let plain = json!({"kind": "project", "id": std_project});
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "create_task",
+        json!({"title": "Plan", "status": "review", "location": plain}),
+    )
+    .await;
+    assert_eq!(code, "dev_only");
+    let other = create(&s, &t, json!({"title": "Plan", "location": plain})).await;
+    let (code, _) = mcp_err(
+        &s,
+        &t,
+        "update_task",
+        json!({"task_id": other, "status": "review"}),
+    )
+    .await;
+    assert_eq!(code, "dev_only");
+}
+
+#[tokio::test]
 async fn pr_urls_on_create_update_and_filter() {
     let (s, t) = setup().await;
     let (_, dev, _) = structure(&s, &t).await;
@@ -1366,7 +1468,7 @@ async fn filter_tasks_filters() {
     let bug = create(
         &s,
         &t,
-        json!({"title": "B", "type": "bug", "status": "review", "location": {"kind": "project", "id": dev}, "due": "2026-10-12T18:00:00+02:00"}),
+        json!({"title": "B", "type": "bug", "status": "review", "review_confidence": "high", "location": {"kind": "project", "id": dev}, "due": "2026-10-12T18:00:00+02:00"}),
     )
     .await;
     create(

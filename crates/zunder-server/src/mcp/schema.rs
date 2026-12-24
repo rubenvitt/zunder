@@ -266,7 +266,8 @@ const DUE: &str = "Fälligkeit: Datum JJJJ-MM-TT oder RFC-3339-Zeitpunkt mit Off
 const REMIND_AT: &str = "Erinnerung als RFC-3339-Zeitpunkt mit Offset.";
 const STATUS: &str =
     "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet \
-    auf Review), blocked, done, dropped. feedback und review nur in Dev-Projekten.";
+    auf Review; braucht review_confidence: high), blocked, done, dropped. feedback und review nur \
+    in Dev-Projekten.";
 const TYPE: &str = "Typ: aufgabe (Standard), bug oder feature (nur in Dev-Projekten).";
 const UNDATED_ACK: &str = "Bewusst ohne Fälligkeit: true markiert die Aufgabe jetzt als \
     „bewusst undatiert“ (erneut true erneuert die Markierung), damit eine Deadline-Prüfung sie \
@@ -395,6 +396,22 @@ fn client_ref() -> Value {
             dann nicht beachtet; deleted: true, falls sie inzwischen gelöscht ist). Ohne \
             client_ref legt jeder Aufruf eine neue Aufgabe an.",
     })
+}
+
+/// `review_confidence` of create_task and update_task.
+fn review_confidence() -> (&'static str, Value) {
+    (
+        "review_confidence",
+        enumeration(
+            vec!["high", "medium", "low"],
+            "Wie sicher bist du, dass die Aufgabe reif fürs Review ist? Pflicht beim Wechsel auf \
+             status: review; nur high lässt ihn zu, sonst kommt review_unsure und nichts ändert \
+             sich. high heißt: Auftrag vollständig umgesetzt, Prüfungen wirklich gelaufen und \
+             grün, keine offenen Fragen oder Zweifel (oder der Mensch verlangt den Wechsel \
+             ausdrücklich). Ehrlich angeben: Bei Zweifeln in_progress behalten oder mit status: \
+             feedback fragen.",
+        ),
+    )
 }
 
 /// A structured question (`questions`, `approval`, `context`), shared by
@@ -910,6 +927,7 @@ pub fn definitions() -> Vec<ToolDef> {
                             string("Elternaufgabe für eine Unteraufgabe: ID, Kennung wie „ZUN-42“ oder ClickUp-ID einer importierten Aufgabe."),
                         ),
                         ("client_ref", client_ref()),
+                        review_confidence(),
                     ],
                     with(task_fields(false), ask_params()),
                 ),
@@ -929,7 +947,8 @@ pub fn definitions() -> Vec<ToolDef> {
                 nicht: Was wegfallen soll, bekommt status dropped. Schließen (status done \
                 oder dropped) einer Aufgabe mit offenen Unteraufgaben wird ohne force abgelehnt \
                 (Fehler open_subtasks, nichts wird geändert): erst die Unteraufgaben erledigen \
-                oder verwerfen, oder bewusst mit force: true erneut aufrufen. Wer eine \
+                oder verwerfen, oder bewusst mit force: true erneut aufrufen. Auf review geht es nur \
+                mit review_confidence: high (sonst Fehler review_unsure). Wer eine \
                 wiederkehrende Aufgabe (recurrence) erledigt oder verwirft, schließt nur diese \
                 Instanz: Der Server legt die nächste an (neue Fälligkeit nach dem Rhythmus, gleiche \
                 Stelle, ohne Unteraufgaben und Kommentare) und nennt sie im Ergebnis unter \
@@ -955,6 +974,7 @@ pub fn definitions() -> Vec<ToolDef> {
                                 "force",
                                 boolean("Aufgabe trotz offener Unteraufgaben schließen (Standard false). Nur nach der Warnung open_subtasks und bewusst setzen."),
                             ),
+                            review_confidence(),
                             ("description_patch", text_patch("description")),
                             ("plan_patch", text_patch("plan")),
                         ],
