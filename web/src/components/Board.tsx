@@ -26,6 +26,8 @@ export const DONE_PREVIEW = 5;
 
 export interface BoardProps {
   tasks: Task[];
+  /** Roots of open questions in the board's scope, also those the board itself hides. */
+  askingRoots?: Task[];
   dev: boolean;
   /** Show project name, claim, branch and PR on cards (Dev view). */
   devDetails?: boolean;
@@ -52,12 +54,11 @@ export function Board(props: BoardProps) {
   const column = (status: TaskStatus) => columns().get(status) ?? [];
   const [doneExpanded, setDoneExpanded] = createSignal(false);
   const [archiveOpen, setArchiveOpen] = createSignal(false);
-  /** What the column shows: done folds to the newest few unless expanded. */
-  const shown = (status: TaskStatus) => {
-    const list = column(status);
-    return status === "done" && !doneExpanded() && !props.filtered ? list.slice(0, DONE_PREVIEW) : list;
-  };
-  const hiddenDone = () => (props.filtered ? 0 : Math.max(0, column("done").length - DONE_PREVIEW));
+  /** Done folds to the newest few, plus those with open work below. */
+  const donePreview = createMemo(() => column("done").filter((t, i) => i < DONE_PREVIEW || taskIndex().hasOpenDescendants(t.id)));
+  /** What the column shows: done is folded unless expanded. */
+  const shown = (status: TaskStatus) => (status === "done" && !doneExpanded() && !props.filtered ? donePreview() : column(status));
+  const hiddenDone = () => (props.filtered ? 0 : column("done").length - donePreview().length);
   // The detail panel sits beside the board; the archive dialog would cover it.
   createEffect(on(detailId, (id) => id && setArchiveOpen(false), { defer: true }));
   const [dragId, setDragId] = createSignal<string | null>(null);
@@ -123,8 +124,11 @@ export function Board(props: BoardProps) {
     return idx < 0 ? cards.length : idx;
   }
 
-  // Questions waiting on the owner anywhere in the board's tasks, subtasks included.
-  const asking = createMemo(() => askEntries(props.tasks, (id) => taskIndex().descendantsOf(id)));
+  // Questions waiting on the owner anywhere in the board's scope, subtasks included.
+  const asking = createMemo(() => {
+    const index = taskIndex();
+    return askEntries([...props.tasks, ...(props.askingRoots ?? [])], (id) => index.descendantsOf(id).filter((t) => !index.isDeleted(t)));
+  });
 
   return (
     <>

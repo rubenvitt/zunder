@@ -102,6 +102,9 @@ const MAX_AGENT_CHARS: usize = 200;
 const CLIENT_REF: &str = "client_ref";
 const MAX_CLIENT_REF_CHARS: usize = 128;
 
+/// How sure the agent is that a task is ready for review.
+const REVIEW_CONFIDENCE: &str = "review_confidence";
+
 fn tools() -> &'static [ToolDef] {
     static TOOLS: OnceLock<Vec<ToolDef>> = OnceLock::new();
     TOOLS.get_or_init(definitions)
@@ -905,6 +908,7 @@ async fn create_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
     let parent = args.task_link("parent_id")?.flatten();
     let mut fields = present(args, TASK_FIELDS, false);
     let asks = enters_feedback(None, &fields);
+    let unsure_review = !sure_of_review(args)? && status_given(&fields) == Some(TaskStatus::Review);
     let question = structured_question(args, &fields)?;
     with_default_summary(&mut fields, question.as_ref());
     let author = default_author(&source);
@@ -931,9 +935,14 @@ async fn create_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
                     return Ok(((id, true), Vec::new()));
                 }
             }
-            // Outside a dev project the core refuses `feedback` (`dev_only`);
-            // only a question it would take needs a summary.
-            if asks && locked.read(|s| feedback_target_is_dev(s, &location, parent.as_ref())) {
+            // Outside a dev project the core refuses `feedback` and `review`
+            // (`dev_only`); only a status it would take is checked here.
+            if (asks || unsure_review)
+                && locked.read(|s| target_is_dev(s, &location, parent.as_ref()))
+            {
+                if unsure_review {
+                    return Err(review_unsure());
+                }
                 require_ask_summary(&fields)?;
             }
             let id = zunder_core::ids::new_id();
@@ -1001,7 +1010,7 @@ async fn create_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
 /// Whether a new task would land in a live dev project: the location of its
 /// parent's root for a subtask, its own location otherwise. `false` when the
 /// location or parent does not resolve (the core refuses those).
-fn feedback_target_is_dev(state: &State, location: &Value, parent: Option<&TaskRef>) -> bool {
+fn target_is_dev(state: &State, location: &Value, parent: Option<&TaskRef>) -> bool {
     let target = match parent {
         Some(parent) => parent
             .resolve(state, false)
@@ -1010,6 +1019,13 @@ fn feedback_target_is_dev(state: &State, location: &Value, parent: Option<&TaskR
         None => serde_json::from_value::<Location>(location.clone()).ok(),
     };
     target.is_some_and(|l| state.is_dev_location(l))
+}
+
+/// Whether an existing task lies in a live dev project.
+fn in_dev_project(state: &State, id: Id) -> bool {
+    state
+        .effective_location(id)
+        .is_some_and(|l| state.is_dev_location(l))
 }
 
 /// `client_ref` of create_task: 1–128 characters from `A–Z`, `a–z`, `0–9`
@@ -1111,6 +1127,7 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
     let blockers = args.task_links(ft::BLOCKED_BY)?;
     let patches = text_patches(args, &fields)?;
     let force = args.bool("force")?.unwrap_or(false);
+    let sure_of_review = sure_of_review(args)?;
     let question = structured_question(args, &fields)?;
     with_default_summary(&mut fields, question.as_ref());
     let author = default_author(&source);
@@ -1138,6 +1155,14 @@ async fn update_task(app: &App, source: Source, user_id: Uuid, args: &Args) -> A
                         refuse_close_with_open_subtasks(state, &task, &fields)?;
                     }
                     refuse_feedback_without_summary(Some(&task), &fields)?;
+                    // Outside a dev project the core refuses `review` (`dev_only`).
+                    if !sure_of_review
+                        && status_given(&fields) == Some(TaskStatus::Review)
+                        && task.status != TaskStatus::Review
+                        && in_dev_project(state, id)
+                    {
+                        return Err(review_unsure());
+                    }
                     // Also when it already waits: the agent lost its token
                     // and gets a fresh one.
                     let asks = status_given(&fields) == Some(TaskStatus::Feedback);
@@ -1536,6 +1561,34 @@ fn refuse_feedback_without_summary(
     require_ask_summary(fields)
 }
 
+/// Whether the agent says it is sure (`review_confidence: high`) that a task
+/// is ready for review. Absent and `null` count as not sure.
+fn sure_of_review(args: &Args) -> AppResult<bool> {
+    match args.str(REVIEW_CONFIDENCE)? {
+        None | Some("medium" | "low") => Ok(false),
+        Some("high") => Ok(true),
+        Some(other) => Err(invalid(format!(
+            "„{REVIEW_CONFIDENCE}“ kennt „{other}“ nicht. Erlaubt: high, medium, low."
+        ))),
+    }
+}
+
+/// The refusal to move a task to `review` without `review_confidence: high`.
+/// The server cannot measure how sure an agent is, so the agent has to say it.
+fn review_unsure() -> AppError {
+    AppError::BadRequest {
+        code: "review_unsure",
+        message: format!(
+            "Nicht auf review gesetzt, es wurde nichts geändert. Review heißt: Der Auftrag ist \
+             vollständig umgesetzt, die Prüfungen sind wirklich gelaufen und grün, und es gibt \
+             keine offenen Fragen oder Zweifel. Trifft alles zu, update_task mit status: review \
+             und {REVIEW_CONFIDENCE}: high aufrufen. Sonst bei in_progress weiterarbeiten oder, \
+             wenn der Mensch etwas entscheiden muss, mit status: feedback fragen. Nicht high \
+             angeben, nur um die Sperre zu umgehen."
+        ),
+    }
+}
+
 /// A structured question of create_task/update_task: the comment field
 /// `ask` with the readable body and the default summary.
 struct Question {
@@ -1888,6 +1941,15 @@ async fn decompose_task(app: &App, source: Source, args: &Args) -> AppResult<Val
     let ((parent, created), warnings) = app
         .mutate_atomic(source, move |state, batch| {
             let parent = target.resolve(state, false)?;
+            // A brand-new subtask is not reviewed work; update_task moves it
+            // to `review` once it is.
+            if subtasks
+                .iter()
+                .any(|fields| status_given(fields) == Some(TaskStatus::Review))
+                && in_dev_project(state, parent)
+            {
+                return Err(review_unsure());
+            }
             let mut created = Vec::with_capacity(subtasks.len());
             for mut fields in subtasks {
                 let id = zunder_core::ids::new_id();

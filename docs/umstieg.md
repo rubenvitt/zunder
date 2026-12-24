@@ -196,6 +196,8 @@ Werkzeuge erwarten und liefern immer den Code, nie die Anzeige.
 Übergänge sind frei (auch `done` → `open`); `feedback` und `review` nur in
 Dev-Projekten.
 
+Auf `review` setzt ein Agent eine Aufgabe nur, wenn er wirklich sicher ist (Auftrag vollständig umgesetzt, Prüfungen gelaufen und grün, keine offenen Fragen): `update_task` mit `status: review` und `review_confidence: high`. Ohne die Angabe oder mit `medium`/`low` lehnt der Server mit `review_unsure` ab und ändert nichts; dann bleibt die Aufgabe `in_progress`, oder der Agent fragt mit `feedback`. In der Oberfläche gilt die Sperre nicht.
+
 Rückfrage-Ablauf für Agenten:
 1. Die vollständige Frage als Kommentar stellen (`add_comment`).
 2. `update_task` mit `status: feedback` und `ask_summary` (Kurzfassung, eine Zeile, höchstens 120 Zeichen; ohne sie lehnt der Server ab). Die Leiste „Wartet auf dich“ zeigt sie samt Link zum Chat.

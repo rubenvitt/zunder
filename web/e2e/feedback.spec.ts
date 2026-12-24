@@ -2,7 +2,7 @@
 // answers and hands back in one go, Dev counts the open questions; parents follow their subtasks.
 
 import { expect, test, type Page } from "@playwright/test";
-import { card, entityFields, newId, openApp, prepare, Seeder, suffix } from "./fixtures";
+import { card, entityFields, newId, openApp, prepare, reloadApp, Seeder, suffix } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await prepare(page);
@@ -575,4 +575,56 @@ test("Rückfrage mobil: Optionen untereinander, Lese-Ansicht füllt den Schirm @
   expect(box.width).toBeGreaterThanOrEqual(viewport.width - 1);
   expect(box.height).toBeGreaterThanOrEqual(viewport.height - 1);
   await expect(reader.getByRole("button", { name: "Schließen" })).toBeInViewport();
+});
+
+test("Rückfrage unter einer längst erledigten Aufgabe bleibt in Leiste und Board", async ({ page }) => {
+  const s = suffix();
+  const seeder = new Seeder();
+  const area = seeder.area(`Arbeit ${s}`);
+  const project = seeder.project(`Alt ${s}`, area, { kind: "dev" });
+  const other = seeder.project(`Neben ${s}`, area, { kind: "dev" });
+  const loc = { kind: "project", id: project };
+  const epic = seeder.task(`Epic zu ${s}`, { location: loc, status: "done" });
+  const asking = seeder.task(`Frage offen ${s}`, { parent_id: epic, status: "feedback", ask_summary: "Rot oder Blau?" });
+  seeder.task(`PR offen ${s}`, { parent_id: epic, status: "review" });
+  const dropped = seeder.task(`Weg ${s}`, { location: loc, status: "dropped" });
+  const below = seeder.task(`Frage darunter ${s}`, { parent_id: dropped, status: "feedback", ask_summary: "Trotzdem machen?" });
+  const finished = seeder.task(`Ganz fertig ${s}`, { location: loc, status: "done" });
+  seeder.task(`Auch fertig ${s}`, { parent_id: finished, status: "done" });
+  // Newer done tasks would push the epic out of the folded column.
+  for (let i = 1; i <= 6; i++) seeder.task(`Fertig ${i} ${s}`, { location: loc, status: "done" });
+  await seeder.push(page);
+
+  await openApp(page, `#/bereiche/project/${project}`);
+  const done = page.locator('.board-column[data-status="done"]');
+  await expect(done.locator(".card")).toHaveCount(6);
+  await expect(done.locator(".card", { hasText: `Epic zu ${s}` })).toBeVisible();
+  await expect(done.getByRole("button", { name: "2 weitere zeigen" })).toBeVisible();
+
+  await page.clock.install({ time: Date.now() + 4 * 24 * 60 * 60 * 1000 });
+  await reloadApp(page);
+  // Only the epic with open work stays; the rest waits in the archive, which leaves the epic out.
+  await expect(done.locator(".card .task-title")).toHaveText([`Epic zu ${s}`]);
+  const bar = page.locator(".ask-bar");
+  await expect(bar.locator(".ask-entry-text")).toHaveText(["Rot oder Blau?", "Trotzdem machen?"]);
+  await done.getByRole("button", { name: "Ältere erledigte" }).click();
+  const archive = page.getByRole("dialog", { name: "Ältere erledigte" });
+  await expect(archive.locator(".task-row", { hasText: `Ganz fertig ${s}` })).toBeVisible();
+  await expect(archive.locator(".task-row", { hasText: `Epic zu ${s}` })).toHaveCount(0);
+  await archive.getByRole("button", { name: "Schließen" }).click();
+
+  // The Dev board lists exactly what its badge counts (other tests may leave questions behind) …
+  await openApp(page, "#/dev");
+  const count = await page.locator('.nav-item[href="#/dev"] .nav-count').textContent();
+  await expect(bar.getByRole("heading")).toHaveText(`Wartet auf dich · ${count}`);
+  // … and still follows the project filter.
+  const chip = (id: string) => page.locator(`[data-project-id="${id}"][aria-pressed]`);
+  await chip(other).click();
+  await expect(bar).toHaveCount(0);
+  await chip(other).click();
+  await chip(project).click();
+  await expect(bar.locator(".ask-entry")).toHaveCount(2);
+  await bar.locator(`.ask-entry[data-task-id="${below}"] .ask-entry-open`).click();
+  await expect(page.locator(".detail-title")).toHaveValue(`Frage darunter ${s}`);
+  await expect(bar.locator(`.ask-entry[data-task-id="${asking}"]`)).toBeVisible();
 });

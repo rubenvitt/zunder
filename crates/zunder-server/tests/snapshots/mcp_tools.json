@@ -603,12 +603,21 @@
           "description": "Erinnerung als RFC-3339-Zeitpunkt mit Offset.",
           "type": "string"
         },
+        "review_confidence": {
+          "description": "Wie sicher bist du, dass die Aufgabe reif fürs Review ist? Pflicht beim Wechsel auf status: review; nur high lässt ihn zu, sonst kommt review_unsure und nichts ändert sich. high heißt: Auftrag vollständig umgesetzt, Prüfungen wirklich gelaufen und grün, keine offenen Fragen oder Zweifel (oder der Mensch verlangt den Wechsel ausdrücklich). Ehrlich angeben: Bei Zweifeln in_progress behalten oder mit status: feedback fragen.",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ],
+          "type": "string"
+        },
         "session_url": {
           "description": "Link zum laufenden Chat des Agenten (http/https), z. B. https://claude.ai/code/session_…. Setzen, wenn der Agent eine teilbare Chat-URL hat.",
           "type": "string"
         },
         "status": {
-          "description": "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet auf Review), blocked, done, dropped. feedback und review nur in Dev-Projekten.",
+          "description": "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet auf Review; braucht review_confidence: high), blocked, done, dropped. feedback und review nur in Dev-Projekten.",
           "enum": [
             "open",
             "in_progress",
@@ -681,7 +690,7 @@
       "readOnlyHint": false,
       "title": "Aufgabe ändern"
     },
-    "description": "Ändert Felder einer Aufgabe (task_id oder clickup_id). Nur angegebene Felder ändern sich; null entfernt optionale Werte. Stelle und Elternaufgabe ändert move_task, Reservierungen claim_task/release_task. Für Zwischenstände und Notizen add_comment nutzen statt die Beschreibung zu überschreiben. Löschen gibt es über MCP nicht: Was wegfallen soll, bekommt status dropped. Schließen (status done oder dropped) einer Aufgabe mit offenen Unteraufgaben wird ohne force abgelehnt (Fehler open_subtasks, nichts wird geändert): erst die Unteraufgaben erledigen oder verwerfen, oder bewusst mit force: true erneut aufrufen. Wer eine wiederkehrende Aufgabe (recurrence) erledigt oder verwirft, schließt nur diese Instanz: Der Server legt die nächste an (neue Fälligkeit nach dem Rhythmus, gleiche Stelle, ohne Unteraufgaben und Kommentare) und nennt sie im Ergebnis unter next_task; die Serie endet mit recurrence: null.",
+    "description": "Ändert Felder einer Aufgabe (task_id oder clickup_id). Nur angegebene Felder ändern sich; null entfernt optionale Werte. Stelle und Elternaufgabe ändert move_task, Reservierungen claim_task/release_task. Für Zwischenstände und Notizen add_comment nutzen statt die Beschreibung zu überschreiben. Löschen gibt es über MCP nicht: Was wegfallen soll, bekommt status dropped. Schließen (status done oder dropped) einer Aufgabe mit offenen Unteraufgaben wird ohne force abgelehnt (Fehler open_subtasks, nichts wird geändert): erst die Unteraufgaben erledigen oder verwerfen, oder bewusst mit force: true erneut aufrufen. Auf review geht es nur mit review_confidence: high (sonst Fehler review_unsure). Wer eine wiederkehrende Aufgabe (recurrence) erledigt oder verwirft, schließt nur diese Instanz: Der Server legt die nächste an (neue Fälligkeit nach dem Rhythmus, gleiche Stelle, ohne Unteraufgaben und Kommentare) und nennt sie im Ergebnis unter next_task; die Serie endet mit recurrence: null.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1132,6 +1141,15 @@
             "null"
           ]
         },
+        "review_confidence": {
+          "description": "Wie sicher bist du, dass die Aufgabe reif fürs Review ist? Pflicht beim Wechsel auf status: review; nur high lässt ihn zu, sonst kommt review_unsure und nichts ändert sich. high heißt: Auftrag vollständig umgesetzt, Prüfungen wirklich gelaufen und grün, keine offenen Fragen oder Zweifel (oder der Mensch verlangt den Wechsel ausdrücklich). Ehrlich angeben: Bei Zweifeln in_progress behalten oder mit status: feedback fragen.",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ],
+          "type": "string"
+        },
         "session_url": {
           "description": "Link zum laufenden Chat des Agenten (http/https), z. B. https://claude.ai/code/session_…. Setzen, wenn der Agent eine teilbare Chat-URL hat. null entfernt den Wert.",
           "type": [
@@ -1140,7 +1158,7 @@
           ]
         },
         "status": {
-          "description": "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet auf Review), blocked, done, dropped. feedback und review nur in Dev-Projekten.",
+          "description": "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet auf Review; braucht review_confidence: high), blocked, done, dropped. feedback und review nur in Dev-Projekten.",
           "enum": [
             "open",
             "in_progress",
@@ -1451,7 +1469,7 @@
                 "type": "string"
               },
               "status": {
-                "description": "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet auf Review), blocked, done, dropped. feedback und review nur in Dev-Projekten.",
+                "description": "Status: open, in_progress, feedback (wartet auf Antwort des Menschen), review (PR wartet auf Review; braucht review_confidence: high), blocked, done, dropped. feedback und review nur in Dev-Projekten.",
                 "enum": [
                   "open",
                   "in_progress",
