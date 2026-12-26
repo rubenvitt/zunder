@@ -15,3 +15,26 @@ export function openExternal(url: string): void {
   if (internals) void internals.invoke("plugin:opener|open_url", { url }).catch(() => undefined);
   else window.open(url, "_blank", "noopener,noreferrer");
 }
+
+const LATERNE = "dev.rubeen.cockpit://heute";
+
+/**
+ * On the iPhone the day lives in the Laterne app: opens it there and resolves
+ * to true. Resolves to false elsewhere, or when Laterne is not installed.
+ */
+export async function openLaterne(waitMs = 700): Promise<boolean> {
+  if (!isTauri() || !/iPhone/.test(navigator.userAgent)) return false;
+  // iOS does not report a missing app; if it opened, Zunder is in the background.
+  const left = new Promise<boolean>((resolve) => {
+    const onChange = () => document.hidden && done(true);
+    const timer = setTimeout(() => done(false), waitMs);
+    const done = (opened: boolean) => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onChange);
+      resolve(opened);
+    };
+    document.addEventListener("visibilitychange", onChange);
+  });
+  openExternal(LATERNE);
+  return left;
+}
