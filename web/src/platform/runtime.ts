@@ -19,8 +19,8 @@ export function openExternal(url: string): void {
 const LATERNE = "dev.rubeen.cockpit://heute";
 
 /**
- * On the iPhone the day lives in the Laterne app: opens it there and resolves
- * to true. Resolves to false elsewhere, or when Laterne is not installed.
+ * On the iPhone, opens the Laterne app and resolves to true. Resolves to false
+ * elsewhere, or when Laterne is not installed.
  */
 export async function openLaterne(waitMs = 700): Promise<boolean> {
   if (!isTauri() || !/iPhone/.test(navigator.userAgent)) return false;
