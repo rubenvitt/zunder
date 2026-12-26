@@ -2,7 +2,7 @@
 // without a focus or without a connection the line is simply not there.
 
 import { onCleanup, onMount, Show } from "solid-js";
-import { isTauri, openExternal } from "../platform/runtime";
+import { isTauri, openExternal, openLaterne } from "../platform/runtime";
 import { weekFocus } from "../state/week-focus";
 
 export function WeekFocusLine() {
@@ -24,10 +24,11 @@ export function WeekFocusLine() {
                   rel="noopener noreferrer"
                   title="Die Woche in Laterne öffnen (dort wird der Fokus gepflegt)"
                   onClick={(e) => {
-                    // The app's webview opens nothing itself: the system browser does.
+                    // The app's webview opens nothing itself: on the iPhone the Laterne app does,
+                    // otherwise (or without Laterne) the system browser.
                     if (!isTauri()) return;
                     e.preventDefault();
-                    openExternal(url());
+                    void openLaterne().then((opened) => opened || openExternal(url()));
                   }}
                 >
                   in Laterne
