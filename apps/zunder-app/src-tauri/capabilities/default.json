@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Rechte des Hauptfensters: Kern-Events, externe Links (http, https, mailto, tel) im Standardbrowser und „Heute“ am iPhone in Laterne öffnen, haptisches Feedback (iOS/Android) (Benachrichtigungen plant ausschließlich die Rust-Seite)",
+  "description": "Rechte des Hauptfensters: Kern-Events, externe Links (http, https, mailto, tel) im Standardbrowser und am iPhone den Link „in Laterne“ in der Laterne-App öffnen, haptisches Feedback (iOS/Android) (Benachrichtigungen plant ausschließlich die Rust-Seite)",
   "windows": ["main"],
   "platforms": ["linux", "macOS", "windows", "iOS", "android"],
   "permissions": ["core:default", "opener:allow-default-urls", { "identifier": "opener:allow-open-url", "allow": [{ "url": "dev.rubeen.cockpit://heute" }] }, "haptics:allow-impact-feedback", "haptics:allow-notification-feedback", "haptics:allow-selection-feedback"]
