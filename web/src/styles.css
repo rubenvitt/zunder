@@ -5355,7 +5355,8 @@ button.jev-chip:focus-visible {
   font-size: 0.95rem;
   font-weight: 600;
 }
-.log-day-minutes {
+.log-day-minutes,
+.log-day-tracked {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }

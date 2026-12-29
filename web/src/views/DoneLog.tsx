@@ -2,17 +2,23 @@
 // minutes, below it what was only worked on ("Daran gearbeitet"). Computed from local state;
 // the rule (no dev tasks, no dropped ones, days without entries left out) lives in doneLog.
 // No judgement, no colour: a day with little is a day with little.
+// Beside the flame minutes the day head shows the private r-worktime time of the day (ZUN-67); it fills
+// in from the server and is simply missing without r-worktime or offline.
 
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { EmptyState } from "../components/EmptyState";
 import { GoalMark } from "../components/GoalMark";
 import { Icon } from "../components/Icon";
+import { timingLabel } from "../labels";
+import { dayHours } from "../state/day-hours";
 import { data, now, taskIndex } from "../state/store";
 import { openTask } from "../state/ui";
 import { addDays, dateFromLocal, localDate } from "../sync/dates";
 import { doneLog, type LogEntry } from "../sync/planning";
 
 const STEP_DAYS = 14;
+/** Most days asked from the server at once (its limit); older days show no tracked time. */
+const MAX_HOUR_DAYS = 62;
 
 function dayLabel(date: string): string {
   const d = dateFromLocal(date);
@@ -45,6 +51,23 @@ export function DoneLogView() {
   const byDate = createMemo(() => new Map(shown().map((day) => [day.date, day])));
   const dates = createMemo(() => shown().map((day) => day.date));
   const hasOlder = createMemo(() => all().some((day) => day.date < from()));
+  const hours = dayHours();
+  // The window as one string, so the clock's ticks do not ask again; only a new day or "Ältere zeigen".
+  const hourWindow = createMemo(() => {
+    const today = new Date(now());
+    const oldest = localDate(addDays(today, 1 - Math.min(days(), MAX_HOUR_DAYS)));
+    return `${oldest}|${localDate(today)}`;
+  });
+  createEffect(
+    on(hourWindow, (w) => {
+      const [first, last] = w.split("|");
+      onCleanup(hours.watch(first!, last!));
+    }),
+  );
+  const tracked = (date: string) => {
+    const m = hours.minutes(date);
+    return m !== undefined && m > 0 ? m : null;
+  };
 
   return (
     <div class="view done-log-view">
@@ -66,6 +89,9 @@ export function DoneLogView() {
                     <span>{dayLabel(date)}</span>
                     <Show when={(day()?.minutes ?? 0) > 0}>
                       <span class="log-day-minutes muted">{day()!.minutes} min</span>
+                    </Show>
+                    <Show when={tracked(date)}>
+                      {(m) => <span class="log-day-tracked muted">{timingLabel(m(), "worktime")}</span>}
                     </Show>
                   </h2>
                   <Show when={ids("done").length > 0}>

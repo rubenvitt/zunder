@@ -1303,6 +1303,15 @@ const server = createServer(async (req, res) => {
         }
         return send(res, 200, { week: week || "2026-W48", status: "ok", goals });
       }
+      if (path === "/api/day-hours" && method === "GET") {
+        // r-worktime minutes per day (ZUN-67): a fixed 90 min on the last day of the range (today).
+        const from = url.searchParams.get("from") ?? "";
+        const to = url.searchParams.get("to") ?? "";
+        const day = /^\d{4}-\d{2}-\d{2}$/;
+        if (!day.test(from) || !day.test(to) || to < from) return error(res, 400, "invalid_request", "„from“ und „to“ müssen Tage JJJJ-MM-TT sein.");
+        const days: Record<string, number> = { [to]: 90 };
+        return send(res, 200, { status: "ok", days });
+      }
       if (path === "/api/week-focus" && method === "GET") {
         // Fokus der Woche (VCP-166): set only by Laterne over MCP, which the mock has not.
         return send(res, 200, null);

@@ -32,6 +32,7 @@ import type {
   JevEval,
   JevSettings,
   JevStatus,
+  DayHours,
   GoalHours,
   PrStatuses,
   JevSettingsUpdate,
@@ -361,6 +362,11 @@ export class TauriApp {
     return this.call("goal_hours", { week: week ?? null });
   }
 
+  /** r-worktime minutes per day through the app; an old server without the endpoint answers `unsupported`. */
+  dayHours(from: string, to: string): Promise<DayHours> {
+    return this.call("day_hours", { from, to });
+  }
+
   /** Fokus der Woche through the app; offline `network`, an old server `unsupported`. */
   weekFocus(): Promise<WeekFocus | null> {
     return this.call<WeekFocus | null>("week_focus").then((f) => f ?? null);
@@ -582,6 +588,10 @@ export class TauriTransport implements SyncTransport, ApiClient {
 
   goalHours(week?: string): Promise<GoalHours> {
     return this.app.goalHours(week);
+  }
+
+  dayHours(from: string, to: string): Promise<DayHours> {
+    return this.app.dayHours(from, to);
   }
 
   weekFocus(): Promise<WeekFocus | null> {

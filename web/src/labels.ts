@@ -1,6 +1,6 @@
 // German UI labels for the English codes used on the wire.
 
-import type { AreaState, ForWhom, JsonValue, Location, PhoenixRole, PrChecks, PrReview, PrState, ProjectKind, ProjectStatus, Recurrence, RecurrenceFrom, RecurrenceUnit, Task, TaskStatus, TaskType, WeekdayCode, Weight } from "./sync/types";
+import type { AreaState, ForWhom, HoursSource, JsonValue, Location, PhoenixRole, PrChecks, PrReview, PrState, ProjectKind, ProjectStatus, Recurrence, RecurrenceFrom, RecurrenceUnit, Task, TaskStatus, TaskType, WeekdayCode, Weight } from "./sync/types";
 import { WEEKDAY_CODES } from "./sync/types";
 import { FOR_WHOM_KEYS, WEIGHT_KEYS, type ForWhomKey, type WeekBalance, type WeightKey } from "./sync/balance";
 import { dateFromLocal, formatDateLabel, formatInstant, parseDue } from "./sync/dates";
@@ -141,9 +141,14 @@ export function timingDuration(minutes: number): string {
   return `${String(hours).replace(".", ",")} h`;
 }
 
-/** "3,5 h Timing": the Timing time of a goal row, set apart from the flame minutes. */
-export function timingLabel(minutes: number): string {
-  return `${timingDuration(minutes)} Timing`;
+/** "Timing" or "Worktime": the name of where hours come from. */
+export function sourceName(source: HoursSource = "timing"): string {
+  return source === "worktime" ? "Worktime" : "Timing";
+}
+
+/** "3,5 h Timing", "40 min Worktime": tracked time set apart from the flame minutes. */
+export function timingLabel(minutes: number, source?: HoursSource): string {
+  return `${timingDuration(minutes)} ${sourceName(source)}`;
 }
 
 /** "noch 1 Woche", "noch 4 Wochen": what is left of the Feuersturm. */
