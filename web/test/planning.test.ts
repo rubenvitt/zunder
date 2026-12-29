@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { TaskIndex } from "../src/sync/derived";
-import { doneLog, effectiveGoal, goalInput, goalWeekTasks, todayList, weeksLeft } from "../src/sync/planning";
+import { doneLog, effectiveGoal, goalInput, goalWeekTasks, stormName, todayList, weeksLeft } from "../src/sync/planning";
 import type { Goal, Task } from "../src/sync/types";
 
 function task(id: string, extra: Partial<Task> = {}): Task {
@@ -152,5 +152,20 @@ describe("weeksLeft", () => {
   });
   it("counts today's end as the last week", () => {
     expect(weeksLeft({ a: goal("a", { ends_on: "2026-11-23" }) }, today)).toBe(1);
+  });
+});
+
+describe("stormName", () => {
+  const today = new Date(2026, 10, 23);
+  it("takes the storm of the goal that ends the Feuersturm", () => {
+    const goals = { a: goal("a", { ends_on: "2026-12-07", storm: "Alt" }), b: goal("b", { ends_on: "2026-12-10", storm: "Winter" }) };
+    expect(stormName(goals, today)).toBe("Winter");
+  });
+  it("shows the name without a future end", () => {
+    const goals = { a: goal("a", { ends_on: "2026-11-20", storm: "Herbst" }), b: goal("b", { storm: "Gelöscht", deleted: true }) };
+    expect(stormName(goals, today)).toBe("Herbst");
+  });
+  it("is null when no active goal names one", () => {
+    expect(stormName({ a: goal("a"), b: goal("b", { storm: "Zu", state: "closed" }) }, today)).toBeNull();
   });
 });
