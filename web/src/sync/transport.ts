@@ -14,7 +14,11 @@ import type {
   FlameResult,
   HistoryEntry,
   IntakeChannel,
+  DayProposals,
   JevEval,
+  KiSettings,
+  KiSettingsUpdate,
+  TaskProposals,
   JevSettings,
   JevStatus,
   JevSettingsUpdate,
@@ -128,6 +132,13 @@ export interface ApiClient {
   taskSuggestion(taskId: string): Promise<Suggestion | null>;
   /** Asks Jev for an open root task and stores the answer; 409 for tasks Jev may not see. */
   suggestTask(taskId: string): Promise<Suggestion>;
+  /** Claude's proposals (ZUN-74): thresholds and follow rate (browser session only). */
+  kiSettings(): Promise<KiSettings>;
+  updateKiSettings(update: KiSettingsUpdate): Promise<KiSettings>;
+  /** Claude's last goal proposal for a task (browser and app). */
+  taskProposals(taskId: string): Promise<TaskProposals>;
+  /** The entries of Claude's last plan for a day (browser and app). */
+  dayProposals(date: string): Promise<DayProposals>;
   /** Status of linked GitHub PRs (browser and app). */
   prStatus(urls: string[]): Promise<PrStatuses>;
   /** Timing hours per goal for an ISO week (default: this week on the server; browser and app). */
@@ -353,6 +364,22 @@ export class HttpTransport implements SyncTransport, ApiClient {
 
   suggestTask(taskId: string): Promise<Suggestion> {
     return this.request("POST", `/api/tasks/${encodeURIComponent(taskId)}/suggestion`);
+  }
+
+  kiSettings(): Promise<KiSettings> {
+    return this.request("GET", "/api/settings/ki");
+  }
+
+  updateKiSettings(update: KiSettingsUpdate): Promise<KiSettings> {
+    return this.request("PUT", "/api/settings/ki", update);
+  }
+
+  taskProposals(taskId: string): Promise<TaskProposals> {
+    return this.request("GET", `/api/tasks/${encodeURIComponent(taskId)}/proposals`);
+  }
+
+  dayProposals(date: string): Promise<DayProposals> {
+    return this.request("GET", `/api/today/proposals?date=${encodeURIComponent(date)}`);
   }
 
   prStatus(urls: string[]): Promise<PrStatuses> {

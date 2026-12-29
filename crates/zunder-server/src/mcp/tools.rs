@@ -34,6 +34,7 @@ use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::flame;
 use crate::goal_hours::{flame_project_ref, GoalHoursStatus, TIMING_TIMEOUT};
+use crate::proposals::{self, GoalChoice, KIND_DAY, KIND_GOAL};
 use crate::timing::project_path;
 use crate::views::{
     claim_active, flame_running, location_kind, AreaView, CommentView, GoalRef, GoalView,
@@ -191,7 +192,8 @@ async fn dispatch(
 ) -> AppResult<Value> {
     match name {
         "filter_tasks" => filter_tasks(app, args).await,
-        "get_task" => get_task(app, args),
+        "get_task" => get_task(app, args).await,
+        "suggest_goal" => suggest_goal(app, source, args).await,
         "create_task" => create_task(app, source, user_id, args).await,
         "update_task" => update_task(app, source, user_id, args).await,
         "upload_attachment" => upload_attachment(app, user_id, args).await,
@@ -738,16 +740,98 @@ async fn filter_tasks(app: &App, args: &Args) -> AppResult<Value> {
     }))
 }
 
-fn get_task(app: &App, args: &Args) -> AppResult<Value> {
+async fn get_task(app: &App, args: &Args) -> AppResult<Value> {
     let target = args.task_ref()?;
     let now = system_time_ms();
-    app.read(|state| {
+    let (id, mut out) = app.read(|state| {
         let id = target.resolve(state, false)?;
         let mut view = TaskView::build(state, id, now, true)
             .ok_or_else(|| AppError::NotFound(format!("Aufgabe {id} nicht gefunden.")))?;
         view.comments = Some(CommentView::of_task(state, id));
-        Ok(json!({"task": view}))
-    })
+        Ok::<_, AppError>((id, json!({"task": view})))
+    })?;
+    // Claude's last goal proposal (ZUN-74), not synced, so not in the view.
+    out["task"]["goal_proposal"] = to_json(&app.last_goal_proposal(id).await?)?;
+    Ok(out)
+}
+
+/// A number argument.
+fn number(args: &Args, key: &str) -> AppResult<Option<f64>> {
+    match args.value(key) {
+        None => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .map(Some)
+            .ok_or_else(|| invalid(format!("„{key}“ muss eine Zahl sein."))),
+    }
+}
+
+/// Claude proposes a task's goal (ZUN-74): stored with confidence and
+/// reason; set only into an empty field and from the threshold on.
+async fn suggest_goal(app: &App, source: Source, args: &Args) -> AppResult<Value> {
+    let target = args.task_ref()?;
+    let raw_goal = args
+        .non_empty_str("goal_id")?
+        .ok_or_else(|| invalid("Parameter „goal_id“ fehlt."))?;
+    let choice = GoalChoice::parse(raw_goal).ok_or_else(|| {
+        invalid("„goal_id“ muss eine ID aus list_goals, „none“ oder „unclear“ sein.")
+    })?;
+    let confidence = match (choice, number(args, "confidence")?) {
+        (GoalChoice::Unclear, None) => None,
+        (_, c) => Some(proposals::confidence(c, "confidence")?),
+    };
+    let reason = proposals::reason(args.str("reason")?)?;
+    let agent = agent_name(args)?.ok_or_else(|| invalid("Parameter „agent“ fehlt."))?;
+    let min = app.ki_thresholds().await?.goal_min_confidence;
+    let (id, applied, warnings) = app
+        .locked(move |locked| {
+            let ((id, applied), warnings) = locked.commit_atomic(
+                &source,
+                move |state, batch| {
+                    let id = target.resolve(state, false)?;
+                    let task = state.task(id).expect("resolved task exists");
+                    if task.status.is_closed() {
+                        return Err(AppError::BadRequest {
+                            code: "invalid_value",
+                            message: closed_message(&task).replace(
+                                "lässt sich nicht einplanen",
+                                "bekommt keinen Ziel-Vorschlag mehr",
+                            ),
+                        });
+                    }
+                    proposals::check_goal(state, choice)?;
+                    let apply = proposals::applies_goal(state, id, choice, confidence, min);
+                    if let Some(goal) = apply {
+                        batch.set_task(id, ft::GOAL_ID, Value::String(goal.to_string()));
+                    }
+                    Ok((id, apply.is_some()))
+                },
+                None,
+            )?;
+            let row = proposals::row(
+                KIND_GOAL,
+                id,
+                None,
+                choice.value(),
+                confidence,
+                reason,
+                agent,
+                applied,
+                now_ms(),
+            );
+            db::insert_proposals(locked.conn(), &[row])?;
+            Ok((id, applied, warnings))
+        })
+        .await?;
+    let proposal = app.last_goal_proposal(id).await?;
+    let task = app.read(|s| TaskView::build(s, id, system_time_ms(), false));
+    Ok(json!({
+        "applied": applied,
+        "min_confidence": min,
+        "proposal": proposal,
+        "task": task,
+        "warnings": warnings,
+    }))
 }
 
 async fn search_all(app: &App, args: &Args) -> AppResult<Value> {
@@ -2488,64 +2572,183 @@ fn closed_message(task: &zunder_core::Task) -> String {
     )
 }
 
+/// One entry of `plan_day`: the task, with Claude's confidence and reason
+/// when it came through `entries` (ZUN-74).
+struct DayEntry {
+    target: TaskRef,
+    proposal: Option<(f64, String)>,
+}
+
+/// The entries of `plan_day`: `task_ids` (not measured) or `entries`
+/// (`{task_id, confidence, reason}`), never both.
+fn day_entries(args: &Args) -> AppResult<(Vec<DayEntry>, bool)> {
+    match (
+        args.raw("task_ids").is_some(),
+        args.raw("entries").is_some(),
+    ) {
+        (true, true) => Err(invalid(
+            "Entweder „task_ids“ oder „entries“, nicht beides. Es wurde nichts geändert.",
+        )),
+        (false, false) => Err(invalid("Parameter „task_ids“ oder „entries“ fehlt.")),
+        (true, false) => Ok((
+            args.task_list("task_ids")?
+                .into_iter()
+                .map(|target| DayEntry {
+                    target,
+                    proposal: None,
+                })
+                .collect(),
+            false,
+        )),
+        (false, true) => {
+            let mut out = Vec::new();
+            for (i, item) in args.objects("entries")?.into_iter().enumerate() {
+                let required = ["task_id", "confidence", "reason"];
+                item.check(required, required).map_err(|e| match e {
+                    AppError::BadRequest { code, message } => AppError::BadRequest {
+                        code,
+                        message: format!("Eintrag {} von „entries“: {message}", i + 1),
+                    },
+                    other => other,
+                })?;
+                let confidence = proposals::confidence(number(&item, "confidence")?, "confidence")?;
+                let reason = proposals::reason(item.str("reason")?)?;
+                out.push(DayEntry {
+                    target: item.task_ref()?,
+                    proposal: Some((confidence, reason)),
+                });
+            }
+            Ok((out, true))
+        }
+    }
+}
+
 /// Plans one day (design 8): the listed tasks in order, leftovers out.
+/// With `entries`, only those at or above `ki.day_min_confidence` are
+/// planned; the others stay proposals under Heute (ZUN-74).
 async fn plan_day(app: &App, source: Source, args: &Args) -> AppResult<Value> {
     let date = match plain_day(args, "date")? {
         Some(d) => d,
         None => today()?,
     };
-    let refs = args.task_list("task_ids")?;
+    let (entries, measured) = day_entries(args)?;
+    let key = if measured { "entries" } else { "task_ids" };
+    let min = if measured {
+        app.ki_thresholds().await?.day_min_confidence
+    } else {
+        0.0
+    };
+    // `agent` like claim_task; without it the token name.
+    let agent = agent_name(args)?.unwrap_or_else(|| source.label());
     let date_text = format_date(date);
     let day = date_text.clone();
-    app.mutate_atomic(source, move |state, batch| {
-        let mut ids: Vec<Id> = Vec::with_capacity(refs.len());
-        for target in &refs {
-            let id = target.resolve(state, false)?;
-            let task = state.task(id).expect("resolved task exists");
-            if task.status.is_closed() {
-                return Err(AppError::BadRequest {
-                    code: "invalid_value",
-                    message: closed_message(&task),
-                });
-            }
-            if ids.contains(&id) {
-                return Err(invalid(format!(
-                    "Die Aufgabe „{}“ steht mehrfach in task_ids. Es wurde nichts geändert.",
-                    task.title
-                )));
-            }
-            ids.push(id);
-        }
-        for (index, id) in ids.iter().enumerate() {
-            let rank = Value::String(format!("{index:04}5"));
-            let planned = Value::String(day.clone());
-            if changes(state, EntityKind::Task, *id, ft::PLANNED_ON, &planned) {
-                batch.set_task(*id, ft::PLANNED_ON, planned);
-            }
-            if changes(state, EntityKind::Task, *id, ft::DAY_RANK, &rank) {
-                batch.set_task(*id, ft::DAY_RANK, rank);
-            }
-        }
-        // The call decides the whole day: leftovers up to `date` fall out.
-        for task in state.live_tasks() {
-            if task.status.is_closed() || ids.contains(&task.id) {
-                continue;
-            }
-            if task.planned_on.is_some_and(|planned| planned <= date) {
-                batch.set_task(task.id, ft::PLANNED_ON, Value::Null);
-                if task.day_rank.is_some() {
-                    batch.set_task(task.id, ft::DAY_RANK, Value::Null);
+    let below: Vec<(Id, f64, String)> = app
+        .locked(move |locked| {
+            let (resolved, _warnings) = locked.commit_atomic(
+                &source,
+                move |state, batch| {
+                    let mut resolved: Vec<(Id, Option<(f64, String)>)> =
+                        Vec::with_capacity(entries.len());
+                    for entry in entries {
+                        let id = entry.target.resolve(state, false)?;
+                        let task = state.task(id).expect("resolved task exists");
+                        if task.status.is_closed() {
+                            return Err(AppError::BadRequest {
+                                code: "invalid_value",
+                                message: closed_message(&task),
+                            });
+                        }
+                        if resolved.iter().any(|(r, _)| *r == id) {
+                            return Err(invalid(format!(
+                                "Die Aufgabe „{}“ steht mehrfach in {key}. Es wurde nichts geändert.",
+                                task.title
+                            )));
+                        }
+                        resolved.push((id, entry.proposal));
+                    }
+                    let ids: Vec<Id> = resolved
+                        .iter()
+                        .filter(|(_, p)| p.as_ref().is_none_or(|(c, _)| *c >= min))
+                        .map(|(id, _)| *id)
+                        .collect();
+                    for (index, id) in ids.iter().enumerate() {
+                        let rank = Value::String(format!("{index:04}5"));
+                        let planned = Value::String(day.clone());
+                        if changes(state, EntityKind::Task, *id, ft::PLANNED_ON, &planned) {
+                            batch.set_task(*id, ft::PLANNED_ON, planned);
+                        }
+                        if changes(state, EntityKind::Task, *id, ft::DAY_RANK, &rank) {
+                            batch.set_task(*id, ft::DAY_RANK, rank);
+                        }
+                    }
+                    // The call decides the whole day: leftovers up to `date` fall out.
+                    for task in state.live_tasks() {
+                        if task.status.is_closed() || ids.contains(&task.id) {
+                            continue;
+                        }
+                        if task.planned_on.is_some_and(|planned| planned <= date) {
+                            batch.set_task(task.id, ft::PLANNED_ON, Value::Null);
+                            if task.day_rank.is_some() {
+                                batch.set_task(task.id, ft::DAY_RANK, Value::Null);
+                            }
+                        }
+                    }
+                    Ok(resolved)
+                },
+                None,
+            )?;
+            let now = now_ms();
+            let mut rows = Vec::new();
+            let mut below = Vec::new();
+            for (position, (id, proposal)) in resolved.into_iter().enumerate() {
+                let Some((confidence, reason)) = proposal else {
+                    continue;
+                };
+                let planned = confidence >= min;
+                if !planned {
+                    below.push((id, confidence, reason.clone()));
                 }
+                rows.push(proposals::row(
+                    KIND_DAY,
+                    id,
+                    Some(date),
+                    Some(position.to_string()),
+                    Some(confidence),
+                    reason,
+                    agent.clone(),
+                    planned,
+                    now,
+                ));
             }
-        }
-        Ok(())
-    })
-    .await?;
+            db::insert_proposals(locked.conn(), &rows)?;
+            Ok(below)
+        })
+        .await?;
     let now = system_time_ms();
-    let today_view = app.read(|state| {
-        TodayListView::build(state, &planning::today_list(state, date, &ServerZone), now)
+    let (today_view, proposed) = app.read(|state| {
+        let view =
+            TodayListView::build(state, &planning::today_list(state, date, &ServerZone), now);
+        let proposed: Vec<Value> = below
+            .iter()
+            .map(|(id, confidence, reason)| {
+                let task = state.task(*id);
+                json!({
+                    "task_id": id,
+                    "ref": task.as_ref().and_then(|t| t.reference.clone()),
+                    "title": task.map(|t| t.title),
+                    "confidence": confidence,
+                    "reason": reason,
+                })
+            })
+            .collect();
+        (view, proposed)
     });
-    Ok(json!({"date": date_text, "today": today_view}))
+    let mut out = json!({"date": date_text, "today": today_view});
+    if measured {
+        out["min_confidence"] = json!(min);
+        out["proposals"] = json!(proposed);
+    }
+    Ok(out)
 }
 
 async fn goal_input(app: &App, args: &Args) -> AppResult<Value> {

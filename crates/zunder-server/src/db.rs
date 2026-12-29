@@ -30,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_files.sql"),
     include_str!("../migrations/0012_answer_tokens.sql"),
     include_str!("../migrations/0013_ask_attachments.sql"),
+    include_str!("../migrations/0014_claude_proposals.sql"),
 ];
 
 /// The schema version this binary expects.
@@ -696,6 +697,103 @@ pub fn suggestion(conn: &Connection, task_id: &str) -> anyhow::Result<Option<Str
 pub fn suggestions(conn: &Connection) -> anyhow::Result<Vec<String>> {
     let mut stmt = conn.prepare_cached("SELECT body FROM suggestions ORDER BY created_at")?;
     let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A row of `claude_proposals` (ZUN-74); see [`crate::proposals`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProposalRow {
+    pub id: String,
+    pub kind: String,
+    pub task_id: String,
+    pub day: Option<String>,
+    pub value: Option<String>,
+    pub confidence: Option<f64>,
+    pub reason: String,
+    pub agent: String,
+    pub auto: bool,
+    pub created_at: i64,
+}
+
+const PROPOSAL_COLUMNS: &str =
+    "id, kind, task_id, day, value, confidence, reason, agent, auto, created_at";
+
+fn proposal_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProposalRow> {
+    Ok(ProposalRow {
+        id: r.get(0)?,
+        kind: r.get(1)?,
+        task_id: r.get(2)?,
+        day: r.get(3)?,
+        value: r.get(4)?,
+        confidence: r.get(5)?,
+        reason: r.get(6)?,
+        agent: r.get(7)?,
+        auto: r.get::<_, i64>(8)? != 0,
+        created_at: r.get(9)?,
+    })
+}
+
+/// Stores Claude's proposals.
+pub fn insert_proposals(conn: &Connection, rows: &[ProposalRow]) -> anyhow::Result<()> {
+    let mut stmt = conn.prepare_cached(
+        "INSERT INTO claude_proposals
+           (id, kind, task_id, day, value, confidence, reason, agent, auto, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+    )?;
+    for row in rows {
+        stmt.execute(params![
+            row.id,
+            row.kind,
+            row.task_id,
+            row.day,
+            row.value,
+            row.confidence,
+            row.reason,
+            row.agent,
+            i64::from(row.auto),
+            row.created_at
+        ])?;
+    }
+    Ok(())
+}
+
+/// All proposals of one kind, oldest first (ties in insertion order).
+pub fn proposals(conn: &Connection, kind: &str) -> anyhow::Result<Vec<ProposalRow>> {
+    let sql = format!(
+        "SELECT {PROPOSAL_COLUMNS} FROM claude_proposals WHERE kind = ?1
+         ORDER BY created_at, rowid"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([kind], proposal_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The proposals of one kind for one task, oldest first.
+pub fn task_proposals(
+    conn: &Connection,
+    kind: &str,
+    task_id: &str,
+) -> anyhow::Result<Vec<ProposalRow>> {
+    let sql = format!(
+        "SELECT {PROPOSAL_COLUMNS} FROM claude_proposals WHERE task_id = ?1 AND kind = ?2
+         ORDER BY created_at, rowid"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([task_id, kind], proposal_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The day proposals of the last `plan_day` call with `entries` for `day`,
+/// in their order.
+pub fn last_day_proposals(conn: &Connection, day: &str) -> anyhow::Result<Vec<ProposalRow>> {
+    let sql = format!(
+        "SELECT {PROPOSAL_COLUMNS} FROM claude_proposals
+         WHERE kind = 'day' AND day = ?1 AND created_at = (
+           SELECT MAX(created_at) FROM claude_proposals WHERE kind = 'day' AND day = ?1)
+         ORDER BY rowid"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([day], proposal_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 

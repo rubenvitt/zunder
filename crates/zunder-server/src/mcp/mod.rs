@@ -140,9 +140,13 @@ verschicken. \
 Wochenrückblick und Feuer-Review: week_balance zählt die erledigten Aufgaben einer ISO-Woche \
 nach Gewicht und Für wen (wie der Wochenspiegel in Heute); sachlich spiegeln, nicht bewerten. \
 Ziele, Tagesplan und Logbuch: Die Ziele (list_goals, create_goal, update_goal) pflegt Claude, \
-den Feuersturm aus dem Vault; Ruben pflegt nichts. Jede neue Aufgabe bekommt ihr Ziel \
-ausdrücklich (goal_id; Unteraufgaben zählen für das Ziel ihrer Wurzelaufgabe, das effektive Ziel \
-steht als goal an der Aufgabe); filter_tasks mit goal_id „none“ findet die Lücken. plan_day \
+den Feuersturm aus dem Vault; Ruben pflegt nichts. Jede neue Aufgabe bekommt einen \
+Ziel-Vorschlag, immer über suggest_goal statt update_task mit goal_id (Unteraufgaben zählen für \
+das Ziel ihrer Wurzelaufgabe, das effektive Ziel steht als goal an der Aufgabe, der letzte \
+Vorschlag als goal_proposal); filter_tasks mit goal_id „none“ findet die Lücken. Den Tag plant \
+Claude mit plan_day und entries statt task_ids. Für beides gilt: confidence ehrlich angeben, \
+„unclear“ ist erlaubt und erwünscht, reason nennt den Bezug (etwa „Titel nennt Steuer, Ziel \
+Finanzen Q1“). Zunder übernimmt nur ab der Schwelle und misst, wie oft Ruben folgt. plan_day \
 bestimmt den ganzen Tag: die geordnete Liste ist der Plan, Liegengebliebenes, das nicht \
 aufgenommen wird, fällt aus Heute heraus. Eine Glut-Aufgabe für mich bevorzugt nach vorn. \
 Ein Ziel nennt seine Timing-Projekte in timing_projects (ohne Unterprojekte, nie das \

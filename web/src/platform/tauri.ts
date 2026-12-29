@@ -29,7 +29,11 @@ import type {
   FocusSettingsUpdate,
   HistoryEntry,
   IntakeChannel,
+  DayProposals,
   JevEval,
+  KiSettings,
+  KiSettingsUpdate,
+  TaskProposals,
   JevSettings,
   JevStatus,
   GoalHours,
@@ -361,6 +365,15 @@ export class TauriApp {
     return this.call("goal_hours", { week: week ?? null });
   }
 
+  /** Claude's proposals (ZUN-74) through the app; offline `network`, an old server `unsupported`. */
+  taskProposals(taskId: string): Promise<TaskProposals> {
+    return this.call("task_proposals", { task_id: taskId });
+  }
+
+  dayProposals(date: string): Promise<DayProposals> {
+    return this.call("day_proposals", { date });
+  }
+
   /** Fokus der Woche through the app; offline `network`, an old server `unsupported`. */
   weekFocus(): Promise<WeekFocus | null> {
     return this.call<WeekFocus | null>("week_focus").then((f) => f ?? null);
@@ -582,6 +595,23 @@ export class TauriTransport implements SyncTransport, ApiClient {
 
   goalHours(week?: string): Promise<GoalHours> {
     return this.app.goalHours(week);
+  }
+
+  kiSettings(): Promise<KiSettings> {
+    return Promise.reject(new AppCommandError("unsupported", SETTINGS_UNSUPPORTED));
+  }
+
+  updateKiSettings(_update: KiSettingsUpdate): Promise<KiSettings> {
+    return Promise.reject(new AppCommandError("unsupported", SETTINGS_UNSUPPORTED));
+  }
+
+  // Claude's proposals go through the app to the server; offline they fail with `network`.
+  taskProposals(taskId: string): Promise<TaskProposals> {
+    return this.app.taskProposals(taskId);
+  }
+
+  dayProposals(date: string): Promise<DayProposals> {
+    return this.app.dayProposals(date);
   }
 
   weekFocus(): Promise<WeekFocus | null> {

@@ -3,11 +3,11 @@
 // variables field by field), the calendar feed of flames and timed tasks, Jev for task proposals, plus the
 // link to the agent log.
 
-import { createMemo, createResource, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { Icon } from "../components/Icon";
 import { isTauri } from "../platform/runtime";
 import { formatInstant } from "../sync/dates";
-import type { CalendarSettings, GithubSettings, CreatedCalendarFeed, JevEval, JevEvalAnswer, JevEvalRow, JevSettings, JevSettingsUpdate, SettingSource, SuggestionTally, TimingProject, TimingSettings, TimingSettingsUpdate } from "../sync/types";
+import type { KiSettings, KiSettingsUpdate, CalendarSettings, GithubSettings, CreatedCalendarFeed, JevEval, JevEvalAnswer, JevEvalRow, JevSettings, JevSettingsUpdate, SettingSource, SuggestionTally, TimingProject, TimingSettings, TimingSettingsUpdate } from "../sync/types";
 import { setJevConfigured } from "../state/jev";
 import { api, areaList, now } from "../state/store";
 import { copyText, toast } from "../state/ui";
@@ -33,7 +33,7 @@ function SettingsInApp() {
 }
 
 /** The sections of the page by their `aria-label`: jump marks at the top. */
-const SECTIONS = ["Timing", "GitHub", "Jev", "Kalender", "KI-Protokoll"];
+const SECTIONS = ["Timing", "GitHub", "Vorschläge", "Kalender", "KI-Protokoll"];
 
 function ServerSettings() {
   return (
@@ -57,7 +57,7 @@ function ServerSettings() {
       </nav>
       <TimingSection />
       <GithubSection />
-      <JevSection />
+      <ProposalsSection />
       <CalendarSection />
       <section class="group settings-section" aria-label="KI-Protokoll">
         <h2>KI-Protokoll</h2>
@@ -537,6 +537,117 @@ function JevEvalPanel(props: { configured: boolean }) {
   );
 }
 
+/** Vorschläge: Claude's proposals for goal and Heute (ZUN-74), then Jev's. */
+function ProposalsSection() {
+  return (
+    <section class="group settings-section" aria-label="Vorschläge">
+      <h2>Vorschläge</h2>
+      <ClaudeProposalSettings />
+      <JevSection />
+    </section>
+  );
+}
+
+/** "0,9" for a threshold input and back. */
+const thresholdText = (v: number) => v.toLocaleString("de-DE", { maximumFractionDigits: 2 });
+
+function parseThreshold(text: string): number | null {
+  const v = Number(text.trim().replace(",", "."));
+  return text.trim() !== "" && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null;
+}
+
+/** Claude: thresholds per question and the follow rate per confidence. */
+function ClaudeProposalSettings() {
+  const [settings, { mutate }] = createResource(async (): Promise<KiSettings | null> => {
+    try {
+      return await api().kiSettings();
+    } catch {
+      return null;
+    }
+  });
+  const [goalText, setGoalText] = createSignal("");
+  const [dayText, setDayText] = createSignal("");
+  const [saving, setSaving] = createSignal(false);
+  createEffect(() => {
+    const s = settings();
+    if (!s) return;
+    setGoalText(thresholdText(s.goal_min_confidence));
+    setDayText(thresholdText(s.day_min_confidence));
+  });
+  async function save(e: SubmitEvent) {
+    e.preventDefault();
+    const goal = parseThreshold(goalText());
+    const day = parseThreshold(dayText());
+    if (goal === null || day === null) {
+      toast("Eine Schwelle liegt zwischen 0 und 1, etwa 0,9.", "error");
+      return;
+    }
+    const update: KiSettingsUpdate = { goal_min_confidence: goal, day_min_confidence: day };
+    setSaving(true);
+    try {
+      mutate(await api().updateKiSettings(update));
+      toast("Schwellen gespeichert.");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Die Schwellen konnten nicht gespeichert werden.", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+  const followText = (label: string, t: SuggestionTally) => {
+    if (t.decided === 0) return `${label}: noch nichts zu messen`;
+    return `${label}: ${t.followed} von ${t.decided} gefolgt (${percent(t.followed, t.decided)})`;
+  };
+  return (
+    <div class="settings-subsection" data-testid="claude-proposals">
+      <h3>Claude: Ziel und Heute</h3>
+      <p class="muted">
+        Ordnet Claude über MCP einer Aufgabe ein Ziel zu oder plant den Tag, nennt es eine Sicherheit und einen Satz Begründung. Ab der Schwelle übernimmt Zunder den Vorschlag selbst (ein Ziel nur in ein leeres Feld), darunter bleibt er ein
+        leiser Hinweis im Aufgabendetail bzw. unter Heute. Ob du gefolgt bist, misst Zunder an deinen Aufgaben, ohne Extra-Klick; was Zunder selbst gesetzt hat, zählt getrennt. 1 schaltet die Übernahme aus.
+      </p>
+      <Show when={settings() !== null} fallback={<p class="muted">Nicht verfügbar.</p>}>
+        <Show when={settings()} fallback={<p class="muted">Lädt …</p>}>
+          {(s) => (
+            <>
+              <p class="muted jev-stats" data-testid="claude-stats">
+                {followText("Ziel", s().stats.goal)}
+                {s().stats.goal.auto_set > 0 ? `, ${s().stats.goal.auto_set} selbst gesetzt (${s().stats.goal.auto_changed} davon geändert)` : ""}; {followText("Heute", s().stats.day)}.
+              </p>
+              <Show when={s().stats.goal.decided + s().stats.day.decided > 0}>
+                <details class="jev-thresholds">
+                  <summary>Gefolgt je Sicherheit des Vorschlags</summary>
+                  <ThresholdTable
+                    testId="claude-stats-table"
+                    rows={[
+                      { label: "Ziel", tally: s().stats.goal },
+                      { label: "Heute", tally: s().stats.day, note: "ab dem Folgetag" },
+                    ]}
+                  />
+                </details>
+              </Show>
+              <form class="form settings-form" onSubmit={save}>
+                <label>
+                  Schwelle Ziel
+                  <input class="field" name="ki-goal-min" inputmode="decimal" value={goalText()} onInput={(e) => setGoalText(e.currentTarget.value)} />
+                </label>
+                <label>
+                  Schwelle Heute
+                  <input class="field" name="ki-day-min" inputmode="decimal" value={dayText()} onInput={(e) => setDayText(e.currentTarget.value)} />
+                </label>
+                <span class="hint">Zwischen 0 und 1, Standard {thresholdText(s().default_min_confidence)}.</span>
+                <div class="inline-group">
+                  <button class="btn btn-primary" type="submit" disabled={saving()}>
+                    Schwellen speichern
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
+        </Show>
+      </Show>
+    </div>
+  );
+}
+
 /** Jev: key, pinned version and the areas that never leave the server. */
 function JevSection() {
   const [settings, { mutate }] = createResource(async (): Promise<JevSettings | null> => {
@@ -609,8 +720,8 @@ function JevSection() {
   }
 
   return (
-    <section class="group settings-section" aria-label="Jev">
-      <h2>Jev (Vorschläge zum Einordnen)</h2>
+    <section class="settings-subsection" aria-label="Jev">
+      <h3>Jev: Gewicht, für wen und Ort</h3>
       <p class="muted">
         Jev ist ein Entscheidungsmodell von TypeSafe AI. Öffnest du eine offene Aufgabe, bei der Gewicht oder „für wen“ fehlt (in der Inbox auch der Ort), fragt Zunder Jev von selbst, im Browser wie in der App.
         Die Vorschläge stehen oben in der Detailansicht und gelten mit einem Tipp; was Jev zu mindestens 90 % sicher weiß, setzt Zunder gleich selbst in leere Felder (zurücknehmbar), den Ort nie.

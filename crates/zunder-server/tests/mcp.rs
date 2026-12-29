@@ -422,6 +422,7 @@ async fn tool_schemas_match_snapshot() {
             "create_goal",
             "update_goal",
             "plan_day",
+            "suggest_goal",
             "goal_input",
             "done_log",
             "set_week_focus",
