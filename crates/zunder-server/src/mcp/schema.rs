@@ -676,10 +676,26 @@ const PLAN_DAY: &str = "Plant einen ganzen Tag: task_ids ist die geordnete Liste
     date, die nicht in der Liste stehen, verlieren planned_on und day_rank (Liegengebliebenes fällt \
     aus Heute heraus und bleibt an seiner Stelle; fällige Aufgaben stehen weiter in Heute). \
     Erledigte und verworfene Aufgaben behalten ihr planned_on. Eine Glut-Aufgabe für mich gehört \
-    bevorzugt nach vorn. Eine leere Liste leert den Plan. Ist eine ID oder Kennung unbekannt, eine \
-    Aufgabe gelöscht, erledigt oder verworfen oder kommt eine doppelt vor, wird der ganze Aufruf \
-    abgelehnt und nichts geschrieben. Ergebnis: date und today (die resultierende Heute-Liste: \
-    items in Reihenfolge, focus, has_plan, plan_done).";
+    bevorzugt nach vorn. Eine leere Liste leert den Plan. Claude plant mit entries statt task_ids: \
+    dieselbe geordnete Liste, je Eintrag mit confidence (0–1, ehrlich) und reason (ein Satz, \
+    Bezug nennen). Geplant werden nur Einträge ab der Schwelle (Einstellungen, Standard 0,9); die \
+    übrigen stehen als Vorschläge mit Begründung unter Heute, Ruben hängt sie mit einem Tipp an. \
+    Zunder protokolliert entries und misst am Folgetag, ob Ruben gefolgt ist. task_ids und entries \
+    zugleich werden abgelehnt. Ist eine ID oder Kennung unbekannt, eine Aufgabe gelöscht, erledigt \
+    oder verworfen oder kommt eine doppelt vor, wird der ganze Aufruf abgelehnt und nichts \
+    geschrieben. Ergebnis: date und today (die resultierende Heute-Liste: items in Reihenfolge, \
+    focus, has_plan, plan_done), mit entries zusätzlich min_confidence und proposals (die nicht \
+    geplanten Einträge).";
+
+const SUGGEST_GOAL: &str = "Schlägt das Ziel einer Aufgabe vor, mit Sicherheit und Begründung. Ziele \
+    immer hierüber zuordnen, nicht mit update_task. goal_id ist eine ID aus list_goals (aktiv), \
+    „none“ (gehört zu keinem Ziel) oder „unclear“ (nicht zu entscheiden; erlaubt und erwünscht, \
+    statt zu raten). confidence (0–1) ehrlich angeben, Pflicht außer bei unclear; reason ist ein \
+    Satz und nennt den Bezug, etwa „Titel nennt Steuer, Ziel Finanzen Q1“. Zunder speichert jeden \
+    Vorschlag und setzt goal_id nur, wenn die Aufgabe noch kein wirksames Ziel hat (auch nicht über \
+    ihre Wurzelaufgabe) und confidence die Schwelle erreicht (Einstellungen, Standard 0,9); ein \
+    gesetztes Ziel wird nie überschrieben. Darunter bleibt es ein Hinweis im Aufgabendetail. \
+    Ergebnis: applied, min_confidence, proposal und task.";
 
 const GOAL_INPUT: &str = "Input pro Ziel für eine ISO-Woche: je aktivem Ziel done (erledigte Aufgaben \
     mit diesem wirksamen Ziel, Unteraufgaben einzeln, Dev-Projekte eingeschlossen, verworfene nicht), \
@@ -1413,16 +1429,60 @@ pub fn definitions() -> Vec<ToolDef> {
                         "task_ids",
                         json!({
                             "type": "array",
-                            "description": "Geordnete Aufgaben des Tages (IDs oder Kennungen wie „ZUN-42“), die wichtigste zuerst. Leer: der Plan des Tages wird geleert.",
+                            "description": "Geordnete Aufgaben des Tages (IDs oder Kennungen wie „ZUN-42“), die wichtigste zuerst. Leer: der Plan des Tages wird geleert. Nicht zusammen mit entries.",
                             "items": {"type": "string", "minLength": 1},
                         }),
                     ),
+                    (
+                        "entries",
+                        json!({
+                            "type": "array",
+                            "description": "Statt task_ids, für Claude: geordnete Einträge mit Sicherheit und Begründung, der wichtigste zuerst. Geplant werden nur die ab der Schwelle, die übrigen werden Vorschläge unter Heute.",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                    "task_id": {"type": "string", "minLength": 1, "description": "ID oder Kennung wie „ZUN-42“."},
+                                    "confidence": {"type": "number", "minimum": 0, "maximum": 1, "description": "Wie sicher gehört die Aufgabe an diese Stelle des Tages (0–1)?"},
+                                    "reason": {"type": "string", "minLength": 1, "maxLength": 300, "description": "Ein Satz, warum."},
+                                },
+                                "required": ["task_id", "confidence", "reason"],
+                            },
+                        }),
+                    ),
+                    ("agent", string("Name des Agenten wie bei claim_task (nur mit entries; Standard: Name des Tokens).")),
                 ],
-                &["task_ids"],
+                &[],
             ),
             read_only: false,
             destructive: true,
             idempotent: true,
+        },
+        ToolDef {
+            name: "suggest_goal",
+            title: "Ziel vorschlagen",
+            description: SUGGEST_GOAL,
+            input_schema: object(
+                with(
+                    task_ref(),
+                    vec![
+                        (
+                            "goal_id",
+                            string("ID eines aktiven Ziels (list_goals), „none“ oder „unclear“."),
+                        ),
+                        (
+                            "confidence",
+                            json!({"type": "number", "minimum": 0, "maximum": 1, "description": "Sicherheit 0–1; Pflicht außer bei unclear."}),
+                        ),
+                        ("reason", string("Begründung in einem Satz (höchstens 300 Zeichen), nennt den Bezug.")),
+                        ("agent", string("Name des Agenten, z. B. „claude-code@laptop“.")),
+                    ],
+                ),
+                &["goal_id", "reason", "agent"],
+            ),
+            read_only: false,
+            destructive: false,
+            idempotent: false,
         },
         ToolDef {
             name: "goal_input",
