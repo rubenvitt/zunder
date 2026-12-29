@@ -191,6 +191,7 @@ pub fn run() {
             commands::task_suggestion,
             commands::pr_status,
             commands::goal_hours,
+            commands::day_hours,
             commands::week_focus,
             commands::file_upload,
             commands::file_get,

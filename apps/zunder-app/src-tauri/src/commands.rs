@@ -224,7 +224,19 @@ pub async fn ask_attachment_get(
     Ok(tauri::ipc::Response::new(client.ask_attachment(&id).await?))
 }
 
-/// `GET /api/goal-hours` with the stored token: Timing hours per goal.
+/// `GET /api/day-hours` with the stored token: r-worktime minutes per day
+/// for the logbook (ZUN-67).
+#[tauri::command]
+pub async fn day_hours(
+    state: State<'_, AppState>,
+    from: String,
+    to: String,
+) -> Result<serde_json::Value, Error> {
+    let client = state.syncer.client(&state.store)?;
+    client.day_hours(&from, &to).await
+}
+
+/// `GET /api/goal-hours` with the stored token: Timing or r-worktime hours per goal.
 #[tauri::command]
 pub async fn goal_hours(
     state: State<'_, AppState>,
