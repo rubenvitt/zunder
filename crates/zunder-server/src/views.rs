@@ -14,6 +14,7 @@ use serde_json::Value;
 use zunder_core::ids::Id;
 use zunder_core::model::{format_date, format_rfc3339};
 use zunder_core::planning;
+pub use zunder_core::planning::flame_running;
 use zunder_core::{
     AreaState, Comment, Due, EntityKind, ForWhom, Goal, GoalState, Link, Location, Phoenix,
     Progress, ProjectKind, ProjectStatus, ProjectView as ProjectViewMode, Recurrence, State, Task,
@@ -246,15 +247,6 @@ fn without_draft(mut ask: Value) -> Value {
         }
     }
     ask
-}
-
-/// Whether a flame runs on the task: started and not ended since.
-pub fn flame_running(task: &Task) -> bool {
-    match (task.flame_started_at, task.flame_ended_at) {
-        (Some(_), None) => true,
-        (Some(started), Some(ended)) => ended < started,
-        _ => false,
-    }
 }
 
 /// Whether the task has a valid claim at `now_ms`.
