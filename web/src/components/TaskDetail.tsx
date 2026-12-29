@@ -54,6 +54,7 @@ import {
 import { detailBack, NARROW_LAYOUT } from "../state/back";
 import { api, commentsOf, data, goalList, now, pendingCount, taskIndex } from "../state/store";
 import { effectiveGoal } from "../sync/planning";
+import { DayReasonHint, GoalProposalHint } from "./ClaudeProposals";
 import { dueCountOn } from "../state/selectors";
 import { copyTaskId, copyText, detailWide, pickLocation, pickTask, selectedId, setDetailId, setDetailWide, setDetailWidth, setHandBackRequest, setSelectedId } from "../state/ui";
 import { waitingNames } from "../sync/handback";
@@ -403,6 +404,7 @@ function DetailBody(props: { task: Task; onMount: () => void }) {
             </Prop>
 
             <GoalField task={t()} onChange={(goal_id) => set({ goal_id })} />
+            <GoalProposalHint task={t()} onTake={(goal_id) => set({ goal_id })} />
 
             <Show when={personal() || t().weight}>
               <Prop icon="target" label="Gewicht">
@@ -511,6 +513,7 @@ function DetailBody(props: { task: Task; onMount: () => void }) {
                   </Show>
                 </span>
               </Prop>
+              <DayReasonHint task={t()} />
             </Show>
 
             {/* Only root tasks can recur (contract 2.5). */}

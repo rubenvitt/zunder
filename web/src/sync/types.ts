@@ -680,6 +680,53 @@ export interface Suggestion {
   auto?: SuggestionAuto[];
 }
 
+/** One of Claude's proposals over MCP (ZUN-74), as `GET /api/tasks/{id}/proposals` and `GET /api/today/proposals` give it. */
+export interface ClaudeProposal {
+  task_id: string;
+  /** Only day proposals: JJJJ-MM-TT. */
+  day?: string;
+  /** Goal: a goal ID or "none"; day: the position (from 0); null: unclear. */
+  value: string | null;
+  confidence: number | null;
+  /** One sentence, always there. */
+  reason: string;
+  agent: string;
+  /** Zunder took it over (goal set, entry planned). */
+  auto: boolean;
+  created_at: number;
+}
+
+/** `GET /api/tasks/{id}/proposals`: Claude's last goal proposal. */
+export interface TaskProposals {
+  goal: ClaudeProposal | null;
+}
+
+/** `GET /api/today/proposals?date=`: the entries of Claude's last plan for the day, in order. */
+export interface DayProposals {
+  date: string;
+  min_confidence: number;
+  entries: ClaudeProposal[];
+}
+
+/** `GET /api/settings/ki`: thresholds and follow rate of Claude's proposals. */
+export interface KiSettings {
+  goal_min_confidence: number;
+  day_min_confidence: number;
+  default_min_confidence: number;
+  stats: {
+    goal_asked: number;
+    goal: SuggestionTally;
+    day_asked: number;
+    day: SuggestionTally;
+  };
+}
+
+/** `PUT /api/settings/ki`: a missing field stays, null resets it to the default. */
+export interface KiSettingsUpdate {
+  goal_min_confidence?: number | null;
+  day_min_confidence?: number | null;
+}
+
 /** One question of a Jev eval run: `hits.decided` = proposals, `hits.followed` = correct. */
 export interface JevEvalQuestion {
   /** Answered cases whose answer is known. */

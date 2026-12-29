@@ -9,6 +9,7 @@ import { createTodayDrag, TodayOrder } from "../components/TodayOrder";
 import { WeekMirror } from "../components/WeekMirror";
 import { WeekFocusLine } from "../components/WeekFocusLine";
 import { DayPreview, openDayTasks, previewLoads } from "../components/DayPreview";
+import { DayProposalsBlock } from "../components/ClaudeProposals";
 import type { DeferTarget } from "../sync/defer";
 import type { Task } from "../sync/types";
 import { canHandBack, deferTask, dropTask, moveTask, placeInToday, setWaitingOn, shorten } from "../state/actions";
@@ -121,6 +122,7 @@ export function TodayView() {
           <TodayOrder tasks={rest()} items={sections().list} drag={drag} label={TODAY_REST} actions={todayRowActions} swipe={todaySwipe} />
         </section>
       </Show>
+      <DayProposalsBlock today={today()} />
       <Show when={reminders().length > 0}>
         <section class="group">
           <h2 class="tone tone-violet">
