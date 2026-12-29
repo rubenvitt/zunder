@@ -11,7 +11,7 @@ import { goalHours } from "../state/goal-hours";
 import { data, now, taskIndex } from "../state/store";
 import { openTask } from "../state/ui";
 import { fireOf } from "../sync/dates";
-import { goalInput, goalWeekTasks, stormGoal, weeksLeft, type LogEntry } from "../sync/planning";
+import { goalInput, goalWeekTasks, stormName, weeksLeft, type LogEntry } from "../sync/planning";
 
 function Entries(props: { title: string; entries: LogEntry[] }) {
   return (
@@ -57,7 +57,8 @@ export function GoalsView() {
   const storm = createMemo(() => {
     const today = new Date(now());
     const weeks = weeksLeft(data.goals, today);
-    return weeks === null ? null : { name: stormGoal(data.goals, today)?.storm ?? null, weeks };
+    const name = stormName(data.goals, today);
+    return weeks === null && !name ? null : { name, weeks };
   });
 
   return (
@@ -122,8 +123,7 @@ export function GoalsView() {
         <Show when={storm()}>
           {(s) => (
             <p class="goal-storm muted">
-              <Show when={s().name}>{s().name} · </Show>
-              {weeksLeftLabel(s().weeks)}
+              {[s().name, s().weeks === null ? null : weeksLeftLabel(s().weeks!)].filter(Boolean).join(" · ")}
             </p>
           )}
         </Show>

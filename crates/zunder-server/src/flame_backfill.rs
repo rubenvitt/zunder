@@ -6,7 +6,9 @@
 //! writes the pairs as `flame_log` (source `server`) on tasks that have none
 //! yet. A start without end (still running, or lost) is dropped, as are
 //! cleared or unparsable values and pairs whose end is not after the start.
-//! The row `backfill.flame_log` = `1` in the settings marks the run as done.
+//! Every task is its own operation: a rejected one is logged and skipped,
+//! the others are still written. The row `backfill.flame_log` = `1` in the
+//! settings marks the run as done.
 
 use std::collections::BTreeMap;
 
@@ -23,7 +25,7 @@ use crate::error::AppResult;
 pub const BACKFILL_KEY: &str = "backfill.flame_log";
 
 /// Reconstructs `flame_log` from old operations, once. Returns the number
-/// of tasks written (0 on every later call).
+/// of tasks written (0 on every later call); rejected tasks do not count.
 pub async fn backfill_flame_log(app: &App) -> AppResult<usize> {
     let done = app
         .with_reader(|conn| Ok(db::settings(conn, BACKFILL_KEY)?.contains_key(BACKFILL_KEY)))
@@ -66,9 +68,10 @@ pub async fn backfill_flame_log(app: &App) -> AppResult<usize> {
         }
     }
 
-    let (written, _) = app
+    // Not atomic: one rejected task must not hold back the others.
+    let (written, result) = app
         .mutate(Source::Server, move |state, batch| {
-            let mut written = 0;
+            let mut written = 0usize;
             for (id, mut log) in logs {
                 if !state.task(id).is_some_and(|t| t.flame_log.is_empty()) {
                     continue;
@@ -82,11 +85,19 @@ pub async fn backfill_flame_log(app: &App) -> AppResult<usize> {
             Ok(written)
         })
         .await?;
+    for rejection in &result.rejected {
+        tracing::warn!(
+            op = %rejection.op_id,
+            code = ?rejection.code,
+            message = %rejection.message,
+            "flame_log backfill skipped a task"
+        );
+    }
 
     app.with_writer(|conn| {
         db::set_setting(conn, BACKFILL_KEY, "1", now_ms())?;
         Ok(())
     })
     .await?;
-    Ok(written)
+    Ok(written.saturating_sub(result.rejected.len()))
 }

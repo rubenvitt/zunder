@@ -189,6 +189,8 @@ pub fn run() {
             commands::focus_set,
             commands::jev_status,
             commands::task_suggestion,
+            commands::task_proposals,
+            commands::day_proposals,
             commands::pr_status,
             commands::goal_hours,
             commands::day_hours,

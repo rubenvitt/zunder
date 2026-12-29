@@ -817,6 +817,59 @@ async fn backfill_reconstructs_old_flames() {
 }
 
 #[tokio::test]
+async fn backfill_skips_cleared_and_inverted_flames() {
+    use zunder_core::EntityKind;
+    use zunder_server::flame_backfill::backfill_flame_log;
+    use zunder_server::Source;
+
+    let s = TestServer::new().await;
+    let t = api_token(&s, "claude").await;
+    let cleared = task(&s, &t, "Start zurückgesetzt").await;
+    let inverted = task(&s, &t, "Ende vor dem Start").await;
+    let equal = task(&s, &t, "Ende gleich Start").await;
+    let null_end = task(&s, &t, "Leeres Ende dazwischen").await;
+
+    // Written one by one, in log order, as before the change.
+    let steps: [(&str, &str, Option<&str>); 10] = [
+        (&cleared, "flame_started_at", Some("2026-10-01T09:00:00Z")),
+        (&cleared, "flame_started_at", None),
+        (&cleared, "flame_ended_at", Some("2026-10-01T09:30:00Z")),
+        (&inverted, "flame_started_at", Some("2026-10-01T10:00:00Z")),
+        (&inverted, "flame_ended_at", Some("2026-10-01T09:00:00Z")),
+        (&equal, "flame_started_at", Some("2026-10-01T11:00:00Z")),
+        (&equal, "flame_ended_at", Some("2026-10-01T11:00:00Z")),
+        (&null_end, "flame_started_at", Some("2026-10-01T12:00:00Z")),
+        // Starting cleared the end: a null end is no end.
+        (&null_end, "flame_ended_at", None),
+        (&null_end, "flame_ended_at", Some("2026-10-01T12:20:00Z")),
+    ];
+    for (task_id, field, value) in steps {
+        let id = zunder_core::ids::Id::parse(task_id).unwrap();
+        let (field, value) = (field.to_owned(), value.map(str::to_owned));
+        let (_, r) = s
+            .app
+            .mutate(Source::Server, move |_st, batch| {
+                match value {
+                    Some(v) => batch.set_task(id, &field, v),
+                    None => batch.clear(EntityKind::Task, id, &field),
+                };
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert!(r.is_fully_accepted());
+    }
+
+    assert_eq!(backfill_flame_log(&s.app).await.unwrap(), 1);
+    assert!(flame_log(&s, &cleared).is_empty());
+    assert!(flame_log(&s, &inverted).is_empty());
+    assert!(flame_log(&s, &equal).is_empty());
+    let log = flame_log(&s, &null_end);
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].end.to_string(), "2026-10-01 12:20:00.0 +00:00:00");
+}
+
+#[tokio::test]
 async fn client_cannot_write_flame_log() {
     let s = TestServer::new().await;
     let t = api_token(&s, "claude").await;

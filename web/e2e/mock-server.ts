@@ -156,6 +156,8 @@ let focus: { dismissed_on: string | null; chosen: { on: string; task_id: string 
 /** Jev (GET/PUT/DELETE /api/settings/jev) and the stored proposals by task ID. */
 let jev: { token: string | null; model: string | null; private_area_ids: string[] } = { token: null, model: null, private_area_ids: [] };
 let suggestions = new Map<string, Record<string, Json>>();
+/** Thresholds of Claude's proposals (GET/PUT /api/settings/ki). */
+let ki = { goal_min_confidence: 0.9, day_min_confidence: 0.9 };
 const JEV_DEFAULT_MODEL = "jev-1.14.0";
 const JEV_AUTO_MIN = 0.9;
 let authenticated = true;
@@ -843,6 +845,7 @@ function seed(kind: string) {
   focus = { dismissed_on: null, chosen: null };
   jev = { token: null, model: null, private_area_ids: [] };
   suggestions = new Map();
+  ki = { goal_min_confidence: 0.9, day_min_confidence: 0.9 };
   if (kind === "empty") return;
   const base = Date.now() - 3600_000;
   let n = 0;
@@ -1311,6 +1314,26 @@ const server = createServer(async (req, res) => {
         if (!day.test(from) || !day.test(to) || to < from) return error(res, 400, "invalid_request", "„from“ und „to“ müssen Tage JJJJ-MM-TT sein.");
         const days: Record<string, number> = { [to]: 90 };
         return send(res, 200, { status: "ok", days });
+      }
+      // Claude's proposals (ZUN-74): written only over MCP, which the mock has not; tests stub
+      // the answers in the browser. The thresholds are kept like the server's.
+      if (path === "/api/settings/ki") {
+        if (method === "PUT") {
+          const body = (await readJson(req)) as Record<string, unknown>;
+          for (const key of ["goal_min_confidence", "day_min_confidence"] as const) {
+            if (!(key in body)) continue;
+            const v = body[key];
+            if (v === null) ki[key] = 0.9;
+            else if (typeof v === "number" && v >= 0 && v <= 1) ki[key] = v;
+            else return error(res, 400, "invalid_value", "Eine Schwelle liegt zwischen 0 und 1.");
+          }
+        } else if (method !== "GET") return error(res, 405, "method_not_allowed", "Methode nicht erlaubt");
+        const empty = { decided: 0, followed: 0, by_threshold: [0, 0.5, 0.6, 0.7, 0.8, 0.9].map((min_probability) => ({ min_probability, decided: 0, followed: 0 })), auto_set: 0, auto_changed: 0 };
+        return send(res, 200, { ...ki, default_min_confidence: 0.9, stats: { goal_asked: 0, goal: empty, day_asked: 0, day: empty } });
+      }
+      if (/^\/api\/tasks\/[^/]+\/proposals$/.test(path) && method === "GET") return send(res, 200, { goal: null });
+      if (path === "/api/today/proposals" && method === "GET") {
+        return send(res, 200, { date: url.searchParams.get("date") ?? "", min_confidence: ki.day_min_confidence, entries: [] });
       }
       if (path === "/api/week-focus" && method === "GET") {
         // Fokus der Woche (VCP-166): set only by Laterne over MCP, which the mock has not.

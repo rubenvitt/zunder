@@ -295,6 +295,19 @@ export function stormGoal(goals: Record<string, Goal>, today: Date): Goal | null
 }
 
 /**
+ * The name of the Feuersturm: the `storm` of the goal that ends it ([`stormGoal`]), otherwise of
+ * the first active goal (goal order) that names one, so the name shows without a future end too.
+ */
+export function stormName(goals: Record<string, Goal>, today: Date): string | null {
+  const ending = stormGoal(goals, today)?.storm;
+  if (ending) return ending;
+  const named = Object.values(goals)
+    .filter((g) => !g.deleted && g.state === "active" && g.storm)
+    .sort(compareGoals);
+  return named[0]?.storm ?? null;
+}
+
+/**
  * Whole weeks (rounded up, at least 1) from `today` to the latest `ends_on` among the active
  * goals; null when none has an end that is still ahead (today counts).
  */

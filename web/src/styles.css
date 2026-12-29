@@ -6441,3 +6441,61 @@ button.jev-chip:focus-visible {
     padding: 1rem 1rem calc(env(safe-area-inset-bottom) + 1.5rem);
   }
 }
+
+/* Claude's proposals (ZUN-74): one quiet line, a tap where it takes something over. */
+.claude-hint {
+  display: block;
+  margin: -0.2rem 0 0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  text-align: left;
+}
+button.claude-hint-take {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+button.claude-hint-take:hover,
+button.claude-hint-take:focus-visible {
+  color: var(--text-2);
+}
+.today-proposals > summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-weight: 600;
+}
+.today-proposal-list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+}
+.today-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.today-proposal:hover,
+.today-proposal:focus-visible {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.today-proposal-reason {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.settings-subsection + .settings-subsection {
+  margin-top: 1.5rem;
+}

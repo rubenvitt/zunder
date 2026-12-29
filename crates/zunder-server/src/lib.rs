@@ -46,6 +46,7 @@ pub mod http;
 pub mod intake;
 pub mod mcp;
 pub mod oauth;
+pub mod proposals;
 pub mod settings;
 pub mod suggest;
 pub mod telemetry;

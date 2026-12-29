@@ -264,6 +264,26 @@ pub async fn task_suggestion(
     client.task_suggestion(task_id).await
 }
 
+/// `GET /api/tasks/{id}/proposals`: Claude's last goal proposal (ZUN-74).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn task_proposals(
+    state: State<'_, AppState>,
+    task_id: Id,
+) -> Result<serde_json::Value, Error> {
+    let client = state.syncer.client(&state.store)?;
+    client.task_proposals(task_id).await
+}
+
+/// `GET /api/today/proposals?date=`: Claude's entries for a day (ZUN-74).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn day_proposals(
+    state: State<'_, AppState>,
+    date: String,
+) -> Result<serde_json::Value, Error> {
+    let client = state.syncer.client(&state.store)?;
+    client.day_proposals(&date).await
+}
+
 /// Asks Jev about a task. Pushes first and only asks once that worked: the
 /// server only knows tasks it has received, and it decides what may leave
 /// (private areas) from its own state, so a local move into a private area

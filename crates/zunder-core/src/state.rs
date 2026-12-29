@@ -643,6 +643,37 @@ impl State {
         )
     }
 
+    /// Whether a task is deleted itself or below a deleted ancestor
+    /// (mirrors `isEffectivelyDeleted` in `web/src/sync/derived.ts`).
+    /// Deleting cascades to the subtree, so a live task below a tombstone
+    /// only arises from concurrent edits, e.g. a subtask added offline. The
+    /// walk stops at a missing parent or a cycle; a missing task counts as
+    /// deleted.
+    pub fn effectively_deleted(&self, task_id: Id) -> bool {
+        let mut current = self.entity(EntityKind::Task, task_id);
+        let mut seen = HashSet::new();
+        while let Some(task) = current {
+            if task.is_deleted() {
+                return true;
+            }
+            if !seen.insert(task.id) {
+                return false;
+            }
+            current = task
+                .parent_id()
+                .and_then(|p| self.entity(EntityKind::Task, p));
+        }
+        seen.is_empty()
+    }
+
+    /// Live tasks that are not below a deleted ancestor either (see
+    /// [`State::effectively_deleted`]): the tasks the planning views and
+    /// balances count, as in the web UI.
+    pub fn effectively_live_tasks(&self) -> impl Iterator<Item = Task> + '_ {
+        self.live_tasks()
+            .filter(|t| !self.effectively_deleted(t.id))
+    }
+
     /// Root of a task's parent chain. Stops at a missing parent; `None` if
     /// the task is missing or the chain contains a cycle.
     pub fn root_task(&self, task_id: Id) -> Option<Id> {

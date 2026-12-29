@@ -82,6 +82,9 @@ pub fn routes() -> Router<App> {
                 .delete(reset_jev_settings),
         )
         .route("/settings/jev/eval", post(eval_jev))
+        .route("/settings/ki", get(ki_settings).put(update_ki_settings))
+        .route("/tasks/{id}/proposals", get(task_proposals))
+        .route("/today/proposals", get(day_proposals))
         .route("/jev", get(jev_status))
         .route("/pr-status", post(pr_status))
         .route("/goal-hours", get(goal_hours))
@@ -509,6 +512,54 @@ async fn update_jev_settings(
 ) -> AppResult<Json<JevSettings>> {
     require_browser_for_settings(&principal)?;
     Ok(Json(app.update_jev_settings(body).await?))
+}
+
+/// Thresholds and follow rate of Claude's proposals (ZUN-74).
+async fn ki_settings(
+    State(app): State<App>,
+    principal: Principal,
+) -> AppResult<Json<crate::proposals::KiSettings>> {
+    require_browser_for_settings(&principal)?;
+    Ok(Json(app.ki_settings().await?))
+}
+
+async fn update_ki_settings(
+    State(app): State<App>,
+    principal: Principal,
+    ApiJson(body): ApiJson<crate::proposals::KiUpdate>,
+) -> AppResult<Json<crate::proposals::KiSettings>> {
+    require_browser_for_settings(&principal)?;
+    Ok(Json(app.update_ki_settings(body).await?))
+}
+
+/// Claude's last goal proposal for a task.
+async fn task_proposals(
+    State(app): State<App>,
+    _principal: Principal,
+    Path(id): Path<String>,
+) -> AppResult<Json<crate::proposals::TaskProposals>> {
+    let id = parse_id(&id)?;
+    Ok(Json(app.task_proposals(id).await?))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DayProposalsQuery {
+    date: Option<String>,
+}
+
+/// Claude's entries of the last `plan_day` call for a day (default today).
+async fn day_proposals(
+    State(app): State<App>,
+    _principal: Principal,
+    ApiQuery(q): ApiQuery<DayProposalsQuery>,
+) -> AppResult<Json<crate::proposals::DayProposals>> {
+    let date = match q.date.as_deref() {
+        Some(s) => zunder_core::model::parse_plain_date(s)
+            .ok_or_else(|| AppError::bad_request("„date“ muss ein Datum JJJJ-MM-TT sein."))?,
+        None => crate::app::local_today(),
+    };
+    Ok(Json(app.day_proposals(date).await?))
 }
 
 async fn reset_jev_settings(

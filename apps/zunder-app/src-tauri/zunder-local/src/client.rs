@@ -315,6 +315,36 @@ impl HttpClient {
     }
 }
 
+/// Claude's proposals over MCP (ZUN-74).
+impl HttpClient {
+    /// `GET /api/tasks/{id}/proposals`, answer unchanged (`{goal}`). A
+    /// server that does not know the endpoint yet (404) is
+    /// `Error::Unsupported`: the detail then shows no hint.
+    pub async fn task_proposals(&self, task_id: Id) -> Result<serde_json::Value> {
+        let path = format!("api/tasks/{task_id}/proposals");
+        unsupported_on_404(self.send(self.http.get(self.url(&path)?)).await)
+    }
+
+    /// `GET /api/today/proposals?date=JJJJ-MM-TT`, answer unchanged
+    /// (`{date, min_confidence, entries}`); 404 is `Error::Unsupported`.
+    pub async fn day_proposals(&self, date: &str) -> Result<serde_json::Value> {
+        let mut url = self.url("api/today/proposals")?;
+        url.query_pairs_mut().append_pair("date", date);
+        unsupported_on_404(self.send(self.http.get(url)).await)
+    }
+}
+
+fn unsupported_on_404(result: Result<serde_json::Value>) -> Result<serde_json::Value> {
+    match result {
+        Err(Error::Server {
+            status: 404,
+            message,
+            ..
+        }) => Err(Error::Unsupported(message)),
+        other => other,
+    }
+}
+
 const FOCUS_PATH: &str = "api/settings/focus";
 
 fn focus_only_for_devices(result: Result<serde_json::Value>) -> Result<serde_json::Value> {
@@ -721,6 +751,40 @@ mod tests {
         seen.recv().unwrap();
 
         let err = client.week_focus().await.unwrap_err();
+        assert_eq!(err.code(), "unsupported", "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn proposals_pass_through_and_404_is_unsupported() {
+        let (url, seen) = canned(vec![
+            (200, r#"{"goal":null}"#),
+            (
+                200,
+                r#"{"date":"2026-12-29","min_confidence":0.9,"entries":[]}"#,
+            ),
+            (
+                404,
+                r#"{"error":{"code":"not_found","message":"unbekannt"}}"#,
+            ),
+        ]);
+        let client = client(&url);
+        let id = Id::new();
+
+        let got = client.task_proposals(id).await.unwrap();
+        assert!(got["goal"].is_null());
+        assert_eq!(
+            seen.recv().unwrap().request_line,
+            format!("GET /zunder/api/tasks/{id}/proposals HTTP/1.1")
+        );
+
+        let got = client.day_proposals("2026-12-29").await.unwrap();
+        assert_eq!(got["min_confidence"], 0.9);
+        assert_eq!(
+            seen.recv().unwrap().request_line,
+            "GET /zunder/api/today/proposals?date=2026-12-29 HTTP/1.1"
+        );
+
+        let err = client.day_proposals("2026-12-29").await.unwrap_err();
         assert_eq!(err.code(), "unsupported", "{err:?}");
     }
 
