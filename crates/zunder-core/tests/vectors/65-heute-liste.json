@@ -1144,6 +1144,212 @@
         "has_plan": false,
         "plan_done": false
       }
+    },
+    {
+      "description": "Mehrere laufende Flammen (eine je Aufgabe): Fokus ist die zuletzt gestartete, bei gleichem Start die kleinere ID.",
+      "today": "2026-11-23",
+      "state": [
+        {
+          "op_id": "u650000000e0000000000001",
+          "entity": "task",
+          "entity_id": "u650000000t0000000000001",
+          "field": "title",
+          "value": "Flamme seit acht",
+          "hlc": "1793520001000:00000:p"
+        },
+        {
+          "op_id": "u650000000e0000000000002",
+          "entity": "task",
+          "entity_id": "u650000000t0000000000001",
+          "field": "location",
+          "value": {
+            "kind": "loose"
+          },
+          "hlc": "1793520001000:00000:p"
+        },
+        {
+          "op_id": "u650000000e0000000000003",
+          "entity": "task",
+          "entity_id": "u650000000t0000000000001",
+          "field": "flame_started_at",
+          "value": "2026-11-23T08:00:00+01:00",
+          "hlc": "1793520001000:00000:p"
+        },
+        {
+          "op_id": "u650000000e0000000000004",
+          "entity": "task",
+          "entity_id": "u650000000t0000000000002",
+          "field": "title",
+          "value": "Flamme seit neun",
+          "hlc": "1793520002000:00000:p"
+        },
+        {
+          "op_id": "u650000000e0000000000005",
+          "entity": "task",
+          "entity_id": "u650000000t0000000000002",
+          "field": "location",
+          "value": {
+            "kind": "loose"
+          },
+          "hlc": "1793520002000:00000:p"
+        },
+        {
+          "op_id": "u650000000e0000000000006",
+          "entity": "task",
+          "entity_id": "u650000000t0000000000002",
+          "field": "flame_started_at",
+          "value": "2026-11-23T09:00:00+01:00",
+          "hlc": "1793520002000:00000:p"
+        },
+        {
+          "op_id": "u650000000e0000000000007",
+          "entity": "task",
+          "entity_id": "u650000000t0000000000003",
+          "field": "title",
+          "value": "Auch seit neun, größere ID",
+          "hlc": "1793520003000:00000:p"
+        },
+        {
+          "op_id": "u650000000e0000000000008",
+          "entity": "task",
+          "entity_id": "u650000000t0000000000003",
+          "field": "location",
+          "value": {
+            "kind": "loose"
+          },
+          "hlc": "1793520003000:00000:p"
+        },
+        {
+          "op_id": "u650000000e0000000000009",
+          "entity": "task",
+          "entity_id": "u650000000t0000000000003",
+          "field": "flame_started_at",
+          "value": "2026-11-23T09:00:00+01:00",
+          "hlc": "1793520003000:00000:p"
+        }
+      ],
+      "expected": {
+        "items": [],
+        "focus": "u650000000t0000000000002",
+        "has_plan": false,
+        "plan_done": false
+      }
+    },
+    {
+      "description": "Unter einer gelöschten Elternaufgabe gilt auch eine Unteraufgabe ohne eigenen Tombstone als gelöscht: Sie fehlt in der Liste, und ihre laufende Flamme ist nicht der Fokus.",
+      "today": "2026-11-23",
+      "state": [
+        {
+          "op_id": "v650000000e0000000000001",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000001",
+          "field": "title",
+          "value": "Gelöschte Elternaufgabe",
+          "hlc": "1793520001000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000002",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000001",
+          "field": "location",
+          "value": {
+            "kind": "loose"
+          },
+          "hlc": "1793520001000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000003",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000001",
+          "field": "due",
+          "value": "2026-11-23",
+          "hlc": "1793520001000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000004",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000001",
+          "field": "deleted",
+          "value": true,
+          "hlc": "1793520001000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000005",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000002",
+          "field": "title",
+          "value": "Unteraufgabe ohne eigenen Tombstone",
+          "hlc": "1793520002000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000006",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000002",
+          "field": "location",
+          "value": {
+            "kind": "loose"
+          },
+          "hlc": "1793520002000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000007",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000002",
+          "field": "parent_id",
+          "value": "v650000000t0000000000001",
+          "hlc": "1793520002000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000008",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000002",
+          "field": "due",
+          "value": "2026-11-23",
+          "hlc": "1793520002000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000009",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000002",
+          "field": "flame_started_at",
+          "value": "2026-11-23T10:00:00+01:00",
+          "hlc": "1793520002000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000010",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000003",
+          "field": "title",
+          "value": "Lebendig und fällig",
+          "hlc": "1793520003000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000011",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000003",
+          "field": "location",
+          "value": {
+            "kind": "loose"
+          },
+          "hlc": "1793520003000:00000:p"
+        },
+        {
+          "op_id": "v650000000e0000000000012",
+          "entity": "task",
+          "entity_id": "v650000000t0000000000003",
+          "field": "due",
+          "value": "2026-11-23",
+          "hlc": "1793520003000:00000:p"
+        }
+      ],
+      "expected": {
+        "items": [
+          "v650000000t0000000000003"
+        ],
+        "focus": "v650000000t0000000000003",
+        "has_plan": false,
+        "plan_done": false
+      }
     }
   ]
 }
