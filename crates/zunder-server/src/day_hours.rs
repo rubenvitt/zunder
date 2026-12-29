@@ -242,7 +242,8 @@ mod tests {
         cache.clear();
         cache.put(key.clone(), entry, before);
         assert_eq!(cache.get(&key, Instant::now()), None);
-        cache.put(key.clone(), entry, cache.lock().generation);
+        let now = cache.lock().generation;
+        cache.put(key.clone(), entry, now);
         assert_eq!(cache.get(&key, Instant::now()), Some(30));
     }
 }
