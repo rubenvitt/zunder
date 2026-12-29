@@ -32,6 +32,7 @@ pub mod auth;
 pub mod backup;
 pub mod calendar;
 pub mod config;
+pub mod day_hours;
 pub mod db;
 pub mod error;
 pub mod files;

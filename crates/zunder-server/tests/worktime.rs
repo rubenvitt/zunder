@@ -6,7 +6,9 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::State;
+use std::collections::HashMap;
+
+use axum::extract::{Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
@@ -35,6 +37,10 @@ struct MockState {
     goals: Vec<Value>,
     /// Bodies of `PUT /api/tracking/phoenix`.
     phoenix: Vec<Value>,
+    /// `from` of every summary asked.
+    summaries: Vec<String>,
+    /// Answer summaries with an error.
+    summary_fails: bool,
 }
 
 #[derive(Clone, Default)]
@@ -145,15 +151,27 @@ async fn projects(State(mock): State<Worktime>, headers: HeaderMap) -> Response 
     .into_response()
 }
 
-async fn summary(State(mock): State<Worktime>, headers: HeaderMap) -> Response {
-    drop(mock.record("GET summary", &headers));
-    Json(
-        json!({"success": true, "data": {"totalMinutes": 150, "byProject": {
-            "Privat ▸ Blog": 90,
-            "Privat ▸ Blog ▸ Entwürfe": 30,
-            "Arbeit ▸ Kunde": 30,
-        }}}),
-    )
+async fn summary(
+    State(mock): State<Worktime>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let mut s = mock.record("GET summary", &headers);
+    let from = q.get("from").cloned().unwrap_or_default();
+    s.summaries.push(from.clone());
+    if s.summary_fails {
+        return (StatusCode::BAD_GATEWAY, Json(json!({"error": "kaputt"}))).into_response();
+    }
+    // 2026-12-27: only flames; every other day 120 private minutes, 30 of them flames.
+    let flames_only = from == "2026-12-27";
+    let personal = if flames_only { 30 } else { 120 };
+    Json(json!({"success": true, "data": {"totalMinutes": 150,
+    "byKind": {"work": 30, "personal": personal},
+    "byProject": {
+        "Privat ▸ Blog": 90,
+        "Privat ▸ Blog ▸ Entwürfe": 30,
+        "Arbeit ▸ Kunde": 30,
+    }}}))
     .into_response()
 }
 
@@ -314,6 +332,7 @@ async fn goal_hours_from_worktime_paths() {
     mock.calls();
     let r = mcp_ok(&s, &t, "goal_input", json!({})).await;
     assert_eq!(r["timing_status"], "ok", "{r}");
+    assert_eq!(r["timing_source"], "worktime");
     let row = r["goals"]
         .as_array()
         .unwrap()
@@ -324,6 +343,67 @@ async fn goal_hours_from_worktime_paths() {
     // Only the exact path counts, not its child project.
     assert_eq!(row["timing_minutes"], 90);
     assert!(mock.calls().contains(&"GET summary".to_owned()));
+}
+
+#[tokio::test]
+async fn day_hours_are_private_minutes_without_flames() {
+    let (s, mock) = with_worktime().await;
+    let r = s
+        .get(
+            "/api/day-hours?from=2026-12-27&to=2026-12-29",
+            Auth::Bearer(BOOTSTRAP),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    // 120 private minutes less 30 flame minutes; a day with only flames is missing.
+    assert_eq!(
+        r.json(),
+        json!({"status": "ok", "days": {"2026-12-28": 90, "2026-12-29": 90}})
+    );
+    let asked = std::mem::take(&mut mock.0.lock().unwrap().summaries);
+    assert_eq!(asked, ["2026-12-27", "2026-12-28", "2026-12-29"]);
+
+    // Asked again: from the cache.
+    let r = s
+        .get(
+            "/api/day-hours?from=2026-12-28&to=2026-12-28",
+            Auth::Bearer(BOOTSTRAP),
+        )
+        .await;
+    assert_eq!(r.json()["days"], json!({"2026-12-28": 90}));
+    assert!(mock.0.lock().unwrap().summaries.is_empty());
+
+    // r-worktime fails: unavailable, no days.
+    mock.0.lock().unwrap().summary_fails = true;
+    let r = s
+        .get(
+            "/api/day-hours?from=2026-12-20&to=2026-12-20",
+            Auth::Bearer(BOOTSTRAP),
+        )
+        .await;
+    let body = r.json();
+    assert_eq!(body["status"], "unavailable", "{body}");
+    assert_eq!(body["days"], json!({}));
+    assert!(body["message"].is_string());
+
+    // Bad ranges are refused.
+    for q in [
+        "from=2026-12-29&to=2026-12-28",
+        "from=2026-10-01&to=2026-12-29",
+        "from=gestern&to=2026-12-29",
+    ] {
+        let r = s
+            .get(&format!("/api/day-hours?{q}"), Auth::Bearer(BOOTSTRAP))
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{q}");
+    }
+}
+
+#[tokio::test]
+async fn goal_hours_name_worktime_as_source() {
+    let (s, _mock) = with_worktime().await;
+    let r = s.get("/api/goal-hours", Auth::Bearer(BOOTSTRAP)).await;
+    assert_eq!(r.json()["source"], "worktime", "{}", r.text());
 }
 
 async fn area(s: &TestServer, t: &str, name: &str) -> String {

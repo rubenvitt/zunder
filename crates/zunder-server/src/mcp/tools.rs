@@ -2793,6 +2793,9 @@ async fn goal_input(app: &App, args: &Args) -> AppResult<Value> {
         if let Some(message) = hours.message {
             out["timing_message"] = json!(message);
         }
+        if let Some(source) = hours.source {
+            out["timing_source"] = json!(source);
+        }
         out
     })
     .await

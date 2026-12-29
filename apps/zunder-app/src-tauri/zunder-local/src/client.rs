@@ -277,6 +277,27 @@ impl HttpClient {
     }
 }
 
+/// r-worktime minutes per day for the logbook (ZUN-67).
+impl HttpClient {
+    /// `GET /api/day-hours?from&to` (days `JJJJ-MM-TT`), answer unchanged
+    /// (`{status, days, message?}`). A server without the endpoint (404)
+    /// is `Error::Unsupported`: the logbook then shows no minutes.
+    pub async fn day_hours(&self, from: &str, to: &str) -> Result<serde_json::Value> {
+        let mut url = self.url("api/day-hours")?;
+        url.query_pairs_mut()
+            .append_pair("from", from)
+            .append_pair("to", to);
+        match self.send(self.http.get(url)).await {
+            Err(Error::Server {
+                status: 404,
+                message,
+                ..
+            }) => Err(Error::Unsupported(message)),
+            other => other,
+        }
+    }
+}
+
 /// Fokus der Woche from Laterne (VCP-166).
 impl HttpClient {
     /// `GET /api/week-focus`, answer unchanged (`{week, text, url,
@@ -676,6 +697,33 @@ mod tests {
         assert_eq!(err.code(), "unsupported", "{err:?}");
         let request = seen.recv().unwrap();
         assert_eq!(request.request_line, "GET /zunder/api/goal-hours HTTP/1.1");
+    }
+
+    #[tokio::test]
+    async fn day_hours_passes_through_and_404_is_unsupported() {
+        let (url, seen) = canned(vec![
+            (200, r#"{"status":"ok","days":{"2026-12-28":90}}"#),
+            (
+                404,
+                r#"{"error":{"code":"not_found","message":"unbekannt"}}"#,
+            ),
+        ]);
+        let client = client(&url);
+
+        let got = client.day_hours("2026-12-16", "2026-12-29").await.unwrap();
+        assert_eq!(got["days"]["2026-12-28"], 90);
+        let request = seen.recv().unwrap();
+        assert_eq!(
+            request.request_line,
+            "GET /zunder/api/day-hours?from=2026-12-16&to=2026-12-29 HTTP/1.1"
+        );
+        assert_eq!(request.authorization.as_deref(), Some("Bearer zt_secret"));
+
+        let err = client
+            .day_hours("2026-12-16", "2026-12-29")
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "unsupported", "{err:?}");
     }
 
     #[tokio::test]

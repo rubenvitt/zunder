@@ -1,12 +1,12 @@
 // Ziele (design 6.2/6.3): the active goals with this week's input, quietly: moves, minutes, the lead
 // figure in brackets and a check mark only when it is reached. No colour, no bars. A click opens the
 // lead and the week's tasks of the goal. Below: the Feuersturm and what is left of it.
-// Timing time (ZUN-66) comes from the server and fills in after the rows; without it nothing shows.
+// Timing or r-worktime time (ZUN-66) comes from the server and fills in after the rows; without it nothing shows.
 
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { EmptyState } from "../components/EmptyState";
 import { Icon } from "../components/Icon";
-import { movesLabel, timingDuration, timingLabel, weeksLeftLabel } from "../labels";
+import { movesLabel, sourceName, timingDuration, timingLabel, weeksLeftLabel } from "../labels";
 import { goalHours } from "../state/goal-hours";
 import { data, now, taskIndex } from "../state/store";
 import { openTask } from "../state/ui";
@@ -86,7 +86,7 @@ export function GoalsView() {
                         <span class="goal-name">{row().goal.name}</span>
                         <span class="goal-moves">{movesLabel(row().done)}</span>
                         <span class="goal-minutes">{row().minutes > 0 ? `${row().minutes} min` : ""}</span>
-                        <span class="goal-timing">{timing(id) !== null ? timingLabel(timing(id)!) : ""}</span>
+                        <span class="goal-timing">{timing(id) !== null ? timingLabel(timing(id)!, hours.source()) : ""}</span>
                         <span class="goal-lead">{row().lead_per_week !== null ? `(${row().lead_per_week}×)` : ""}</span>
                         <span class="goal-check">
                           <Show when={row().reached}>
@@ -102,7 +102,9 @@ export function GoalsView() {
                             <p class="goal-lead-text">{row().goal.lead}</p>
                           </Show>
                           <Show when={timing(id)}>
-                            {(m) => <p class="goal-timing-text muted">Timing: {timingDuration(m())}</p>}
+                            {(m) => <p class="goal-timing-text muted">
+                                {sourceName(hours.source())}: {timingDuration(m())}
+                              </p>}
                           </Show>
                           <Entries title="Erledigt diese Woche" entries={weekTasks()?.done ?? []} />
                           <Entries title="Mit Flammen diese Woche" entries={weekTasks()?.worked ?? []} />

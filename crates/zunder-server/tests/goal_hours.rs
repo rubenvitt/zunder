@@ -142,6 +142,23 @@ async fn without_a_token_nothing_is_asked() {
 }
 
 #[tokio::test]
+async fn timing_is_named_as_source_and_not_asked_for_days() {
+    let (s, mock) = with_timing(None).await;
+    let body = hours(&s, "?week=2026-W48").await;
+    assert_eq!(body["source"], "timing");
+    // The logbook's day minutes come from r-worktime only.
+    let r = s
+        .get(
+            "/api/day-hours?from=2026-12-28&to=2026-12-29",
+            Auth::Bearer(BOOTSTRAP),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json(), json!({"status": "not_configured", "days": {}}));
+    assert!(mock.reports().is_empty());
+}
+
+#[tokio::test]
 async fn minutes_per_active_goal_from_one_cached_report() {
     let (s, mock) = with_timing(Some("/projects/9")).await;
     let ik = goal(&s, "I&K", GoalState::Active, json!(["/projects/1"])).await;

@@ -193,6 +193,7 @@ pub fn run() {
             commands::day_proposals,
             commands::pr_status,
             commands::goal_hours,
+            commands::day_hours,
             commands::week_focus,
             commands::file_upload,
             commands::file_get,

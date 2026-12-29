@@ -154,6 +154,11 @@ Mit `ZUNDER_WORKTIME_URL` spricht die Brücke mit r-worktime (`crates/zunder-ser
 - Bekannt ist ein Projekt, wenn r-worktime es in `GET /api/tracking/projects` liefert, also eine Wurzel ist oder schon Einträge hat.
 - Ziele mit Timing-Self-Links zählen nach dem Wechsel nichts mehr; ihre Projekte müssen als Pfade neu gesetzt werden.
 
+## 10b. Nachtrag 29.12.2026: Worktime im Logbuch und in den Namen (ZUN-67)
+
+- Ruben (29.12.2026): Die Zeit im Logbuch „Erledigt“ kommt aus Worktime statt aus Timing, und auch die Zielstunden sollen aus Worktime kommen. Die Zielstunden kamen mit `ZUNDER_WORKTIME_URL` schon aus r-worktime (10a); neu nennt `GET /api/goal-hours` den Dienst (`source`), und die Ziele-Ansicht schreibt „Worktime“ statt „Timing“.
+- Logbuch: `GET /api/day-hours` liefert je Tag die privaten r-worktime-Minuten ohne das Flammen-Projekt. Anders als im Ticket geplant zählen nicht nur die Projekte der Ziele (es gibt gerade keine aktiven Ziele, die Zahl stünde nirgends), sondern alle private Zeit (Wahl vom 29.12.2026, leicht umzustellen). Mit Timing als Brücke bleibt das Logbuch still.
+
 ## 11. Danach
 
 - iOS-App neu bauen, dann ordnet Claude zu: I&K → DRK. Für Sichtbarkeit legt Claude ein privates Timing-Projekt an und bucht W47 (Website, Vortrag) nach; Sport bekommt eins, wenn Ruben Sportzeit in Timing bucht.

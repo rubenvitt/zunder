@@ -8,7 +8,7 @@
 
 import { createSignal, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import type { GoalHours } from "../sync/types";
+import type { GoalHours, HoursSource } from "../sync/types";
 import { api } from "./store";
 
 type Fetch = (week: string) => Promise<GoalHours>;
@@ -19,13 +19,19 @@ export const REFRESH_MS = 5 * 60 * 1000;
 export interface GoalHoursTracker {
   /** Minutes of Timing time entries for the goal in the watched week; `undefined`: none or not known. */
   minutes(goalId: string): number | undefined;
+  /** Where the watched week's hours come from (Timing until the server says otherwise). */
+  source(): HoursSource;
   /** Asks for `week` now and keeps it fresh until the returned function is called. */
   watch(week: string): () => void;
   dispose(): void;
 }
 
 export function createGoalHours(fetch: () => Fetch, now: () => number = Date.now): GoalHoursTracker {
-  const [state, setState] = createStore<{ week: string | null; goals: Record<string, number> }>({ week: null, goals: {} });
+  const [state, setState] = createStore<{ week: string | null; goals: Record<string, number>; source: HoursSource }>({
+    week: null,
+    goals: {},
+    source: "timing",
+  });
   let watched: string | null = null;
   // The same as a signal: a view that comes back shows what is known right away.
   const [watchedWeek, setWatchedWeek] = createSignal<string | null>(null);
@@ -40,6 +46,7 @@ export function createGoalHours(fetch: () => Fetch, now: () => number = Date.now
       if (mine !== seq || watched !== week) return;
       fetchedAt = now();
       setState("goals", reconcile(answer.status === "ok" ? { ...answer.goals } : {}));
+      setState("source", answer.source ?? "timing");
       setState("week", week);
     } catch {
       // Offline, an old server or Timing unreachable: keep what is shown.
@@ -69,6 +76,9 @@ export function createGoalHours(fetch: () => Fetch, now: () => number = Date.now
       const week = watchedWeek();
       if (week === null || state.week !== week) return undefined;
       return state.goals[goalId];
+    },
+    source() {
+      return state.source;
     },
     watch(week) {
       stop();

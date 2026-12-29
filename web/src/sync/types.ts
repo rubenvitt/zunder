@@ -629,6 +629,22 @@ export interface GoalHours {
   status: "ok" | "not_configured" | "unavailable";
   goals: Record<string, number>;
   message?: string;
+  /** Backend asked; missing without one or from an older server (then read as Timing). */
+  source?: HoursSource;
+}
+
+/** Where hours come from: Timing or r-worktime. */
+export type HoursSource = "timing" | "worktime";
+
+/**
+ * `GET /api/day-hours?from&to` (ZUN-67): private r-worktime minutes per day `JJJJ-MM-TT`, without the
+ * flame project, for the logbook. Days under a minute are missing. `not_configured` = no r-worktime
+ * (also with Timing as backend), `unavailable` = r-worktime did not answer (then `message`).
+ */
+export interface DayHours {
+  status: "ok" | "not_configured" | "unavailable";
+  days: Record<string, number>;
+  message?: string;
 }
 
 /** `GET /api/settings/jev`: the decision model for proposals. Never contains the key. */

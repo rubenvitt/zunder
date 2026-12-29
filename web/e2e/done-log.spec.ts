@@ -6,7 +6,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { toRfc3339Local } from "../src/sync/dates";
-import { newId, openApp, prepare, Seeder, suffix, WEB_HEADERS } from "./fixtures";
+import { isMock, newId, openApp, prepare, Seeder, suffix, WEB_HEADERS } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await prepare(page);
@@ -56,6 +56,27 @@ test("zeigt erledigte Aufgaben mit Minuten und Tagessumme", async ({ page }) => 
     await expect(page.getByRole("complementary", { name: "Aufgabendetail" })).toContainText(`Gebrannt ${s}`);
   } finally {
     await remove(page, ids, [goal]);
+  }
+});
+
+test("Tageskopf zeigt die Worktime-Zeit des Tages, sonst nichts", async ({ page }) => {
+  const s = suffix();
+  const seeder = new Seeder();
+  const ids = [seeder.task(`Heute erledigt ${s}`, { location: loose, status: "done" })];
+  await seeder.push(page);
+  try {
+    await openApp(page, "#/erledigt");
+    const head = page.locator(".log-day", { has: logRow(page, `Heute erledigt ${s}`) }).locator(".log-day-head");
+    if (isMock) {
+      // The mock answers 90 min for today.
+      await expect(head.locator(".log-day-tracked")).toHaveText("1,5 h Worktime");
+    } else {
+      // The real test server has no r-worktime: quietly nothing.
+      await expect(head).toBeVisible();
+      await expect(head.locator(".log-day-tracked")).toHaveCount(0);
+    }
+  } finally {
+    await remove(page, ids);
   }
 });
 

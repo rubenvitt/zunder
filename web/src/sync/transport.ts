@@ -24,6 +24,7 @@ import type {
   JevSettingsUpdate,
   Me,
   OAuthClient,
+  DayHours,
   GoalHours,
   PrStatuses,
   PullResponse,
@@ -143,6 +144,8 @@ export interface ApiClient {
   prStatus(urls: string[]): Promise<PrStatuses>;
   /** Timing hours per goal for an ISO week (default: this week on the server; browser and app). */
   goalHours(week?: string): Promise<GoalHours>;
+  /** r-worktime minutes per day from `from` to `to` (at most 62 days; browser and app). */
+  dayHours(from: string, to: string): Promise<DayHours>;
   /** Fokus der Woche from Laterne, null unless it is the current week's (browser and app). */
   weekFocus(): Promise<WeekFocus | null>;
   calendarSettings(): Promise<CalendarSettings>;
@@ -388,6 +391,10 @@ export class HttpTransport implements SyncTransport, ApiClient {
 
   goalHours(week?: string): Promise<GoalHours> {
     return this.request("GET", week ? `/api/goal-hours?week=${encodeURIComponent(week)}` : "/api/goal-hours");
+  }
+
+  dayHours(from: string, to: string): Promise<DayHours> {
+    return this.request("GET", `/api/day-hours?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
   }
 
   weekFocus(): Promise<WeekFocus | null> {
