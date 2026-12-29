@@ -683,10 +683,11 @@ const PLAN_DAY: &str = "Plant einen ganzen Tag: task_ids ist die geordnete Liste
 
 const GOAL_INPUT: &str = "Input pro Ziel für eine ISO-Woche: je aktivem Ziel done (erledigte Aufgaben \
     mit diesem wirksamen Ziel, Unteraufgaben einzeln, Dev-Projekte eingeschlossen, verworfene nicht), \
-    minutes (Flammen-Minuten dieser Woche), timing_minutes (Timing-Zeiteinträge dieser Woche in den \
-    timing_projects des Ziels; null ohne Zuordnung oder wenn Timing nicht verfügbar ist) und \
-    lead_per_week mit reached (done erreicht lead_per_week). Ergebnis: week, from, to (Montag und \
-    Sonntag), timing_status (ok, not_configured, unavailable; dann timing_message) und goals mit \
+    minutes (Flammen-Minuten dieser Woche), timing_minutes (Zeiteinträge aus Timing bzw. r-worktime dieser \
+    Woche in den timing_projects des Ziels; null ohne Zuordnung oder wenn der Dienst nicht verfügbar \
+    ist) und lead_per_week mit reached (done erreicht lead_per_week). Ergebnis: week, from, to (Montag \
+    und Sonntag), timing_status (ok, not_configured, unavailable; dann timing_message), timing_source \
+    (timing oder worktime, fehlt ohne Token) und goals mit \
     goal_id, name, emoji. Für Reviews: sachlich spiegeln, nicht bewerten.";
 
 const DONE_LOG: &str = "Logbuch „Erledigt“ für einen Zeitraum, neuester Tag zuerst: je Tag done (an \

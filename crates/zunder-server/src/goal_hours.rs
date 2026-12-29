@@ -42,6 +42,14 @@ pub enum GoalHoursStatus {
     Unavailable,
 }
 
+/// Where the hours come from, so the views can name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoursSource {
+    Timing,
+    Worktime,
+}
+
 /// Answer of `GET /api/goal-hours`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GoalHours {
@@ -53,6 +61,9 @@ pub struct GoalHours {
     /// Why Timing is unavailable (German).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// Backend asked (`timing` or `worktime`); missing without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<HoursSource>,
 }
 
 impl GoalHours {
@@ -84,6 +95,7 @@ impl GoalHours {
             status,
             goals,
             message,
+            source: None,
         }
     }
 }

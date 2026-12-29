@@ -85,6 +85,7 @@ pub fn routes() -> Router<App> {
         .route("/jev", get(jev_status))
         .route("/pr-status", post(pr_status))
         .route("/goal-hours", get(goal_hours))
+        .route("/day-hours", get(day_hours))
         .route("/week-focus", get(week_focus))
         .route(
             "/files",
@@ -644,6 +645,31 @@ async fn goal_hours(
         None => zunder_core::IsoWeek::of(crate::app::local_today()),
     };
     Ok(Json(app.goal_hours(week).await))
+}
+
+#[derive(Deserialize)]
+struct DayHoursQuery {
+    from: String,
+    to: String,
+}
+
+/// Private r-worktime minutes per day from `from` to `to` (logbook,
+/// ZUN-67), at most 62 days.
+async fn day_hours(
+    State(app): State<App>,
+    _principal: Principal,
+    ApiQuery(q): ApiQuery<DayHoursQuery>,
+) -> AppResult<Json<crate::day_hours::DayHours>> {
+    let date = zunder_core::model::parse_plain_date;
+    let days = date(&q.from)
+        .zip(date(&q.to))
+        .and_then(|(from, to)| crate::day_hours::days_between(from, to))
+        .ok_or_else(|| {
+            AppError::bad_request(
+                "„from“ und „to“ müssen Tage JJJJ-MM-TT sein, „to“ nicht vor „from“, höchstens 62 Tage.",
+            )
+        })?;
+    Ok(Json(app.day_hours(days).await))
 }
 
 /// Fokus der Woche for Heute (VCP-166): `null` unless it is the current

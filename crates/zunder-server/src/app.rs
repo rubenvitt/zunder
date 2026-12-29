@@ -44,6 +44,7 @@ use crate::calendar::{
     CALENDAR_TOKEN_KEY,
 };
 use crate::config::Config;
+use crate::day_hours::{DayCache, DayHours};
 use crate::db::{self, TokenRow, User};
 use crate::error::{AppError, AppResult};
 use crate::files::{self, FileInfo};
@@ -294,6 +295,8 @@ struct Inner {
     timing: RwLock<TimingState>,
     /// Timing reports behind the goal hours (ZUN-66).
     hours: HoursCache,
+    /// r-worktime minutes per day behind the logbook (ZUN-67).
+    days: DayCache,
     /// PR status reader (environment plus settings).
     github: RwLock<GithubState>,
     /// Woken when the areas or the worktime connection change; see
@@ -576,6 +579,7 @@ impl App {
                 bootstrap_hash,
                 timing: RwLock::new(timing),
                 hours: HoursCache::default(),
+                days: DayCache::default(),
                 github: RwLock::new(github),
                 areas_changed: Arc::default(),
                 goals_changed: Arc::default(),
@@ -768,6 +772,7 @@ impl App {
             *inner.timing.write().unwrap_or_else(PoisonError::into_inner) = state;
             // Another token or flame project: reports asked before no longer apply.
             inner.hours.clear();
+            inner.days.clear();
             inner.areas_changed.notify_one();
             inner.goals_changed.notify_one();
             drop(writer);
@@ -796,11 +801,16 @@ impl App {
         })
     }
 
-    /// Timing hours per active goal in `week` (`GET /api/goal-hours`,
+    /// Timing or r-worktime hours per active goal in `week` (`GET /api/goal-hours`,
     /// `goal_input`). Never fails: see [`GoalHours`].
     pub async fn goal_hours(&self, week: zunder_core::IsoWeek) -> GoalHours {
         let Some(bridge) = self.timing() else {
             return GoalHours::not_configured(week);
+        };
+        let source = if read_lock(&self.inner.timing).worktime.is_some() {
+            crate::goal_hours::HoursSource::Worktime
+        } else {
+            crate::goal_hours::HoursSource::Timing
         };
         let goals: Vec<(Id, Vec<String>)> = self.read(|state| {
             state
@@ -812,7 +822,7 @@ impl App {
                 .collect()
         });
         let current = zunder_core::IsoWeek::of(local_today());
-        crate::goal_hours::goal_hours(
+        let mut hours = crate::goal_hours::goal_hours(
             &bridge,
             &self.inner.hours,
             week,
@@ -820,7 +830,24 @@ impl App {
             &ServerZone,
             goals,
         )
-        .await
+        .await;
+        hours.source = Some(source);
+        hours
+    }
+
+    /// Private r-worktime minutes per day for the logbook (`GET
+    /// /api/day-hours`, ZUN-67), without the flame project. Only with
+    /// r-worktime as backend; never fails: see [`DayHours`].
+    pub async fn day_hours(&self, days: Vec<time::Date>) -> DayHours {
+        let (client, bridge) = {
+            let timing = read_lock(&self.inner.timing);
+            (timing.worktime.clone(), timing.bridge.clone())
+        };
+        let (Some(client), Some(bridge)) = (client, bridge) else {
+            return DayHours::not_configured();
+        };
+        let exclude = crate::goal_hours::flame_project_ref(&bridge).await;
+        crate::day_hours::day_hours(&client, &self.inner.days, days, local_today(), exclude).await
     }
 
     /// The Timing projects for the settings view's project picker.

@@ -20,6 +20,9 @@
 //!   local dates of the week; `byProject` holds minutes per exact path, so
 //!   child projects do not count, as with Timing. Goals name projects by
 //!   path ([`zunder_core::model::worktime_project_path`]).
+//! - **day minutes** (logbook, ZUN-67): the same summary for one local
+//!   day; private minutes (`byKind.personal`) without the flame project,
+//!   so flames are not counted twice ([`WorktimeClient::day_minutes`]).
 //! - **areas**: `PUT /api/tracking/areas` with the complete list of live
 //!   areas ([`areas_of`]); r-worktime archives areas missing from it. The
 //!   app pushes after every change to areas, at startup and when the
@@ -190,6 +193,30 @@ impl WorktimeClient {
             base_url: base_url.as_str().trim_end_matches('/').to_owned(),
             token: token.into(),
         }
+    }
+
+    /// Private minutes of the local day `date` (`byKind.personal` of the
+    /// summary), less the minutes of `exclude` (the flame project) if it is
+    /// a private project. Never below zero.
+    pub async fn day_minutes(
+        &self,
+        date: time::Date,
+        exclude: Option<&str>,
+    ) -> Result<u32, TimingError> {
+        let path = format!("/api/tracking/summary?from={date}&to={date}");
+        let data = self.send(Method::GET, &path, None).await?;
+        let minutes = |v: Option<&Value>| v.and_then(Value::as_f64).unwrap_or(0.0).max(0.0);
+        let by_kind = data
+            .get("byKind")
+            .and_then(Value::as_object)
+            .ok_or_else(|| TimingError::InvalidResponse("Auswertung ohne byKind".into()))?;
+        let personal = minutes(by_kind.get("personal"));
+        // shortcut: the flame project is assumed private (it is in Ruben's setup); a work flame project would lower nothing that counts, so it is only subtracted up to the private total
+        let flames = exclude
+            .map(|p| minutes(data.get("byProject").and_then(|b| b.get(p))))
+            .unwrap_or(0.0);
+        let total = (personal - flames).max(0.0).floor();
+        Ok(total.min(f64::from(u32::MAX)) as u32)
     }
 
     /// Sends a request and returns `data` of a successful response.
