@@ -5,7 +5,8 @@
 //! `web/src/sync/balance.ts`) and the MCP tool `week_balance`; the shared
 //! test vectors (`kind: "week_balance"`) keep both sides in step:
 //!
-//! - A task counts when it is live (no tombstone), its status is `done` and
+//! - A task counts when it is live (no tombstone, neither on itself nor on
+//!   an ancestor: [`State::effectively_deleted`]), its status is `done` and
 //!   its effective location is not a dev project. Subtasks count like other
 //!   tasks; dropped tasks do not (dropping is a decision, not work done).
 //! - It belongs to the ISO week of the local calendar day of
@@ -110,7 +111,7 @@ impl WeekBalance {
 /// Whether a task counts in a balance at all (week aside): live, done, not
 /// in a dev project.
 pub fn counts(state: &State, task: &Task) -> bool {
-    !task.deleted
+    !state.effectively_deleted(task.id)
         && task.status == TaskStatus::Done
         && state
             .effective_location(task.id)

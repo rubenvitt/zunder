@@ -6,7 +6,8 @@
 //! "today_list"`, `"goal_input"`, `"done_log"`) keep both sides in step.
 //!
 //! Common ground:
-//! - "Live" means without tombstone. Open statuses are `open`,
+//! - "Live" means without tombstone, on the task and on its ancestors
+//!   ([`State::effectively_deleted`]). Open statuses are `open`,
 //!   `in_progress`, `feedback`, `review` and `blocked`.
 //! - A flame runs while `flame_started_at` is set and `flame_ended_at` is
 //!   empty or older ([`flame_running`]). It counts until `now`.
@@ -228,7 +229,7 @@ pub fn today_list(state: &State, today: Date, zone: &impl LocalZone) -> TodayLis
     let mut plan_open = false;
     // The running flame; of several, the latest started, then the smallest ID.
     let mut flame: Option<(OffsetDateTime, Id)> = None;
-    for task in state.live_tasks() {
+    for task in state.effectively_live_tasks() {
         if let (true, Some(started)) = (flame_running(&task), task.flame_started_at) {
             if flame.is_none_or(|(s, id)| started > s || (started == s && task.id < id)) {
                 flame = Some((started, task.id));
@@ -378,7 +379,7 @@ pub fn goal_input(
         .map(|(i, r)| (r.goal_id, i))
         .collect();
     let own: HashMap<Id, Option<Id>> = state.tasks().map(|t| (t.id, t.goal_id)).collect();
-    for task in state.live_tasks() {
+    for task in state.effectively_live_tasks() {
         let Some(&i) = effective_goal_in(state, &own, &task).and_then(|g| row_of.get(&g)) else {
             continue;
         };
@@ -412,7 +413,7 @@ pub fn goal_done_by_week(
 ) -> HashMap<Id, BTreeMap<IsoWeek, u32>> {
     let own: HashMap<Id, Option<Id>> = state.tasks().map(|t| (t.id, t.goal_id)).collect();
     let mut result: HashMap<Id, BTreeMap<IsoWeek, u32>> = HashMap::new();
-    for task in state.live_tasks() {
+    for task in state.effectively_live_tasks() {
         if task.status != TaskStatus::Done {
             continue;
         }
@@ -515,7 +516,7 @@ pub fn done_log(
 ) -> Vec<LogDay> {
     let mut days: BTreeMap<Date, DayLists> = BTreeMap::new();
     let in_range = |day: Date| from <= day && day <= to;
-    for task in state.live_tasks() {
+    for task in state.effectively_live_tasks() {
         if task.status == TaskStatus::Dropped || !personal(state, &task) {
             continue;
         }
