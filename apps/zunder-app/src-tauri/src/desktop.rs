@@ -5,6 +5,9 @@
 //! - Closing the window hides it; "Beenden" in the menu bar (or Cmd+Q on
 //!   macOS) quits.
 //! - The menu bar icon and, on macOS, the Dock icon bring the window back.
+//! - Linux/Windows: only one instance runs. Starting Zunder again shows the
+//!   window of the running one; a deep link (login callback) that the OS
+//!   hands to a new process reaches the running app's deep-link handler.
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -24,6 +27,19 @@ pub fn autostart_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri_plugin_autostart::Builder::new()
         .args([HIDDEN_ARG])
         .build()
+}
+
+/// Ends a second process right away and brings the running app to the
+/// front instead; its deep link goes to `on_open_url` (feature `deep-link`).
+#[cfg(any(target_os = "linux", windows))]
+pub fn single_instance_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        // The autostart entry never starts a second instance in the
+        // foreground; anything else (menu, a deep link) wants the window.
+        if !argv.iter().any(|arg| arg == HIDDEN_ARG) {
+            show_main(app);
+        }
+    })
 }
 
 /// Whether this process was started by the autostart entry.

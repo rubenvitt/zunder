@@ -4,9 +4,11 @@
 //! stores the device token like `set_config` would. The outcome goes to the
 //! web UI as `zunder://login`.
 //!
-//! shortcut: deep links need an installed bundle on macOS (not `tauri dev`)
-//! and single-instance on Linux/Windows (not set up, no releases there);
-//! the token form stays as a fallback.
+//! Deep links need an installed bundle on macOS (not `tauri dev`); on Linux
+//! the .deb/.rpm register the scheme through their .desktop file, an
+//! AppImage registers it at start (`lib.rs`), and the single-instance
+//! plugin hands the callback to the running app (`desktop.rs`). The token
+//! form stays as a fallback.
 
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
