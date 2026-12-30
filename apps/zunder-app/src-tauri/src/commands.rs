@@ -378,6 +378,9 @@ pub async fn check_update(app: AppHandle) -> Result<UpdateStatus, Error> {
 /// Restarts the app, e.g. to activate an installed update.
 #[tauri::command]
 pub fn restart_app(app: AppHandle) {
+    #[cfg(desktop)]
+    crate::update::restart(&app);
+    #[cfg(mobile)]
     app.request_restart();
 }
 

@@ -382,7 +382,7 @@ function AppSettings() {
   const updateText = () => {
     const u = update();
     if (!u) return "";
-    if (u.installed) return `Version ${u.installed} ist installiert und wird nach einem Neustart aktiv.`;
+    if (u.installed) return `Version ${u.installed} ist bereit und wird nach einem Neustart aktiv.`;
     const last = u.last_check;
     if (!last) return "Zunder sucht beim Start und danach alle 6 Stunden selbst nach Updates.";
     const when = formatInstant(new Date(last.at_ms).toISOString(), new Date(now()));

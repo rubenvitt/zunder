@@ -469,7 +469,7 @@ test("App: Änderungen gehen an den lokalen Speicher, Sync-Ereignisse aktualisie
   await expect(autostart).toBeChecked();
   expect(await page.evaluate(() => window.__ZUNDER_FAKE_APP__.calls.find((c) => c.cmd === "set_autostart")?.args)).toEqual({ enabled: true });
   await page.getByRole("button", { name: "Nach Updates suchen" }).click();
-  await expect(page.getByTestId("update-status")).toContainText("Version 1.5.0 ist installiert");
+  await expect(page.getByTestId("update-status")).toContainText("Version 1.5.0 ist bereit");
   await page.getByRole("button", { name: "Jetzt neu starten" }).click();
   await expect.poll(() => page.evaluate(() => window.__ZUNDER_FAKE_APP__.calls.some((c) => c.cmd === "restart_app"))).toBe(true);
   await page.getByRole("button", { name: "Testbenachrichtigung senden" }).click();

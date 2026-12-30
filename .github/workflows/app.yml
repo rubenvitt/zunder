@@ -1,16 +1,17 @@
 name: App
 
 # Desktop app (macOS, Apple Silicon; Linux x86_64 as .deb, .rpm and
-# AppImage). Pull requests that touch the app, the web UI or zunder-core only
-# build it. A release (release.yml calls this workflow with the tag after
-# every green push to main; a version tag v* pushed by hand starts it
-# directly) builds the macOS app signed with the Developer ID, notarizes it
-# and creates a draft GitHub release with latest.json; the Linux bundles,
-# signed for the updater, join it in the job publish, which adds them to
-# latest.json and only then publishes the release. Installed apps update
-# themselves from there (apps/zunder-app/src-tauri/src/update.rs). The tag
-# sets the app version. releases/latest never points to a release without
-# every platform in latest.json.
+# AppImage; Windows x64 as NSIS installer). Pull requests that touch the
+# app, the web UI or zunder-core only build it. A release (release.yml calls
+# this workflow with the tag after every green push to main; a version tag
+# v* pushed by hand starts it directly) builds the macOS app signed with the
+# Developer ID, notarizes it and creates a draft GitHub release with
+# latest.json; the Linux and Windows bundles, signed for the updater, join
+# it in the job publish, which adds them to latest.json and only then
+# publishes the release. Installed apps update themselves from there
+# (apps/zunder-app/src-tauri/src/update.rs). The tag sets the app version.
+# releases/latest never points to a release without every platform in
+# latest.json.
 # A release also uploads the iOS app to TestFlight (job ios).
 # Third-party actions are pinned to commits: this job holds the signing keys.
 on:
@@ -162,7 +163,7 @@ jobs:
           tagName: ${{ env.TAG }}
           releaseName: Zunder __VERSION__
           releaseBody: |
-            Desktop-App für macOS (Apple Silicon) und Linux (x86_64: .deb, .rpm, AppImage). Installierte Apps aktualisieren sich selbst.
+            Desktop-App für macOS (Apple Silicon), Linux (x86_64: .deb, .rpm, AppImage) und Windows (x64, Installer). Installierte Apps aktualisieren sich selbst.
 
             ${{ inputs.notes }}
           generateReleaseNotes: ${{ !inputs.notes }}
@@ -256,13 +257,87 @@ jobs:
             apps/zunder-app/src-tauri/target/release/bundle/rpm/*.rpm*
             apps/zunder-app/src-tauri/target/release/bundle/appimage/*.AppImage*
 
-  # Releases: adds the Linux bundles to the draft the macOS job created,
-  # writes their entries into its latest.json (linux-x86_64 is the AppImage,
-  # the bundle-specific keys -appimage, -deb and -rpm let installed .deb and
-  # .rpm update themselves as such) and publishes the release.
+  # Windows (x64): NSIS installer (per user, no admin rights). Releases
+  # sign it for the updater and hand it to the job publish like Linux.
+  # The installer itself is not code-signed (no certificate): SmartScreen
+  # warns on the first install.
+  windows:
+    name: Desktop (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Empty: build only.
+      TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: windows
+          workspaces: apps/zunder-app/src-tauri -> target
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            apps/zunder-app/package-lock.json
+            web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/zunder-app
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+
+      - name: Bauen
+        working-directory: apps/zunder-app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.TAG && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.TAG && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          args=(--bundles nsis)
+          if [ -n "$TAG" ]; then
+            [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY fehlt"; exit 1; }
+            printf '{"version":"%s","bundle":{"createUpdaterArtifacts":true}}\n' "${TAG#v}" \
+              > "$RUNNER_TEMP/release.conf.json"
+            args+=(--config "$RUNNER_TEMP/release.conf.json")
+          fi
+          npm run build -- "${args[@]}"
+
+      # The installer registers the login scheme dev.rubeen.zunder
+      # (HKCU\Software\Classes); the URL arrives as an argument.
+      - name: Installer prüfen
+        working-directory: apps/zunder-app/src-tauri/target/release
+        run: |
+          set -euo pipefail
+          ls -l bundle/nsis
+          test -n "$(ls bundle/nsis/*-setup.exe)"
+          grep -q 'dev.rubeen.zunder' nsis/x64/installer.nsi
+          if [ -n "$TAG" ]; then
+            for f in bundle/nsis/*-setup.exe; do test -s "$f.sig"; done
+          fi
+
+      - name: Installer für das Release ablegen
+        if: env.TAG != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-bundles
+          if-no-files-found: error
+          retention-days: 3
+          path: apps/zunder-app/src-tauri/target/release/bundle/nsis/*-setup.exe*
+
+  # Releases: adds the Linux and Windows bundles to the draft the macOS job
+  # created, writes their entries into its latest.json (linux-x86_64 is the
+  # AppImage, the bundle-specific keys -appimage, -deb and -rpm let installed
+  # .deb and .rpm update themselves as such; windows-x86_64 and -nsis the
+  # installer) and publishes the release.
   publish:
     name: Release veröffentlichen
-    needs: [macos, linux]
+    needs: [macos, linux, windows]
     if: inputs.tag || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -270,9 +345,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: linux-bundles
-          path: linux
-      - name: Linux-Pakete hochladen, latest.json ergänzen, veröffentlichen
+          pattern: "*-bundles"
+          path: bundles
+      - name: Linux- und Windows-Pakete hochladen, latest.json ergänzen, veröffentlichen
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -286,8 +361,10 @@ jobs:
               --data-binary "@$1" \
               "https://uploads.github.com/repos/$REPO/releases/$RELEASE_ID/assets?name=$(basename "$1")"
           }
-          mapfile -t files < <(find linux -type f ! -name '*.sig' | sort)
-          test "${#files[@]}" -eq 3
+          mapfile -t files < <(find bundles -type f ! -name '*.sig' | sort)
+          printf '%s\n' "${files[@]}"
+          # .AppImage, .deb, .rpm, -setup.exe
+          test "${#files[@]}" -eq 4
           # Updater manifest of the macOS job.
           manifest_id=$(gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" \
             --jq '.[] | select(.name == "latest.json") | .id')
@@ -300,6 +377,8 @@ jobs:
               *.AppImage) keys=(linux-x86_64 linux-x86_64-appimage) ;;
               *.deb) keys=(linux-x86_64-deb) ;;
               *.rpm) keys=(linux-x86_64-rpm) ;;
+              *-setup.exe) keys=(windows-x86_64 windows-x86_64-nsis) ;;
+              *) echo "::error::Unbekanntes Paket $f"; exit 1 ;;
             esac
             for key in "${keys[@]}"; do
               jq --arg key "$key" --arg url "$url" --rawfile sig "$f.sig" \
