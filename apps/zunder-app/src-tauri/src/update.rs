@@ -5,6 +5,11 @@
 //! settings (`check_update`). A newer version is downloaded and installed in
 //! the background; it takes effect on the next start (`restart_app`, the app
 //! is never restarted under the user). Debug builds never update themselves.
+//!
+//! Windows: the installer can only run with the app closed (the updater
+//! ends the process to start it), so there the update is only downloaded in
+//! the background and installed by `restart_app` ([`restart`]); the NSIS
+//! installer starts the new version afterwards.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -43,6 +48,9 @@ pub struct Updates {
     /// Serializes checks (background loop and `check_update`).
     running: tokio::sync::Mutex<()>,
     status: Mutex<UpdateStatus>,
+    /// Windows: downloaded update, installed by [`restart`].
+    #[cfg(windows)]
+    ready: Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>,
 }
 
 impl Updates {
@@ -117,8 +125,40 @@ async fn install(app: &AppHandle) -> tauri_plugin_updater::Result<Option<String>
     let Some(update) = app.updater()?.check().await? else {
         return Ok(None);
     };
-    update.download_and_install(|_, _| {}, || {}).await?;
-    Ok(Some(update.version))
+    #[cfg(windows)]
+    {
+        let bytes = update.download(|_, _| {}, || {}).await?;
+        let updates = app.state::<Updates>();
+        let version = update.version.clone();
+        *updates.ready.lock().unwrap_or_else(PoisonError::into_inner) = Some((update, bytes));
+        Ok(Some(version))
+    }
+    #[cfg(not(windows))]
+    {
+        update.download_and_install(|_, _| {}, || {}).await?;
+        Ok(Some(update.version))
+    }
+}
+
+/// Restarts the app; on Windows a downloaded update is installed on the
+/// way (the installer ends the app and starts the new version).
+pub fn restart(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        let ready = app
+            .state::<Updates>()
+            .ready
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some((update, bytes)) = ready {
+            // Returns only if the installer could not be started.
+            if let Err(e) = update.install(bytes) {
+                log::warn!("installing the update failed: {e}");
+            }
+        }
+    }
+    app.request_restart();
 }
 
 fn notify_installed(app: &AppHandle, version: &str) {
@@ -126,9 +166,11 @@ fn notify_installed(app: &AppHandle, version: &str) {
         .notification()
         .builder()
         .title("Zunder aktualisiert")
-        .body(format!(
-            "Version {version} ist installiert und wird beim nächsten Start aktiv."
-        ))
+        .body(if cfg!(windows) {
+            format!("Version {version} ist geladen und wird mit „Jetzt neu starten“ installiert.")
+        } else {
+            format!("Version {version} ist installiert und wird beim nächsten Start aktiv.")
+        })
         .show();
     if let Err(e) = shown {
         log::warn!("showing update notification failed: {e}");
