@@ -1,14 +1,16 @@
 name: App
 
-# Desktop app (macOS, Apple Silicon). Pull requests that touch the app, the
-# web UI or zunder-core only build it. A release (release.yml calls this
-# workflow with the tag after every green push to main; a version tag v*
-# pushed by hand starts it directly) builds it signed with the Developer ID,
-# notarizes it and publishes a GitHub release with latest.json; installed
-# apps update themselves from there
-# (apps/zunder-app/src-tauri/src/update.rs). The tag sets the app version.
-# The release stays a draft until every asset is uploaded, so
-# releases/latest never points to a release without latest.json.
+# Desktop app (macOS, Apple Silicon; Linux x86_64 as .deb, .rpm and
+# AppImage). Pull requests that touch the app, the web UI or zunder-core only
+# build it. A release (release.yml calls this workflow with the tag after
+# every green push to main; a version tag v* pushed by hand starts it
+# directly) builds the macOS app signed with the Developer ID, notarizes it
+# and creates a draft GitHub release with latest.json; the Linux bundles,
+# signed for the updater, join it in the job publish, which adds them to
+# latest.json and only then publishes the release. Installed apps update
+# themselves from there (apps/zunder-app/src-tauri/src/update.rs). The tag
+# sets the app version. releases/latest never points to a release without
+# every platform in latest.json.
 # A release also uploads the iOS app to TestFlight (job ios).
 # Third-party actions are pinned to commits: this job holds the signing keys.
 on:
@@ -51,6 +53,8 @@ jobs:
     runs-on: macos-latest
     permissions:
       contents: write
+    outputs:
+      release_id: ${{ steps.tauri.outputs.releaseId }}
     env:
       # Empty: build only.
       TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
@@ -158,19 +162,155 @@ jobs:
           tagName: ${{ env.TAG }}
           releaseName: Zunder __VERSION__
           releaseBody: |
-            Desktop-App für macOS (Apple Silicon). Installierte Apps aktualisieren sich selbst.
+            Desktop-App für macOS (Apple Silicon) und Linux (x86_64: .deb, .rpm, AppImage). Installierte Apps aktualisieren sich selbst.
 
             ${{ inputs.notes }}
           generateReleaseNotes: ${{ !inputs.notes }}
           releaseDraft: true
 
-      - name: Release veröffentlichen
+  # Linux (x86_64): .deb, .rpm and AppImage. Built on the oldest supported
+  # Ubuntu so the binaries run on older glibc as well. Releases sign the
+  # bundles for the updater and hand them to the job publish as an
+  # artifact (latest.json is written there, after the macOS job, so the two
+  # never overwrite each other).
+  linux:
+    name: Desktop (Linux)
+    runs-on: ubuntu-22.04
+    env:
+      # Empty: build only.
+      TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Systempakete
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            librsvg2-dev libayatana-appindicator3-dev libssl-dev \
+            build-essential file patchelf rpm xdg-utils
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: linux
+          workspaces: apps/zunder-app/src-tauri -> target
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            apps/zunder-app/package-lock.json
+            web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/zunder-app
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+
+      - name: Bauen
+        working-directory: apps/zunder-app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.TAG && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.TAG && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          args=(--bundles deb,rpm,appimage)
+          if [ -n "$TAG" ]; then
+            [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY fehlt"; exit 1; }
+            # The updater only installs strictly higher versions, so the tag is the version.
+            printf '{"version":"%s","bundle":{"createUpdaterArtifacts":true}}\n' "${TAG#v}" \
+              > "$RUNNER_TEMP/release.conf.json"
+            args+=(--config "$RUNNER_TEMP/release.conf.json")
+          fi
+          npm run build -- "${args[@]}"
+
+      # The login comes back as dev.rubeen.zunder:/oauth; the .deb and .rpm
+      # register the scheme through their .desktop file
+      # (src-tauri/linux/zunder.desktop).
+      - name: Pakete prüfen
+        working-directory: apps/zunder-app/src-tauri/target/release/bundle
+        run: |
+          set -euo pipefail
+          ls -l deb rpm appimage
+          deb=$(ls deb/*.deb)
+          desktop=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO --wildcards 'usr/share/applications/*.desktop')
+          printf '%s\n' "$desktop"
+          grep -q '^MimeType=.*x-scheme-handler/dev.rubeen.zunder' <<< "$desktop"
+          # The URL reaches the app only as an argument (linux/zunder.desktop).
+          grep -q '^Exec=.* %u$' <<< "$desktop"
+          dpkg-deb -f "$deb" Depends | grep -q libwebkit2gtk-4.1
+          if [ -n "$TAG" ]; then
+            for f in deb/*.deb rpm/*.rpm appimage/*.AppImage; do test -s "$f.sig"; done
+          fi
+
+      - name: Pakete für das Release ablegen
         if: env.TAG != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-bundles
+          if-no-files-found: error
+          retention-days: 3
+          path: |
+            apps/zunder-app/src-tauri/target/release/bundle/deb/*.deb*
+            apps/zunder-app/src-tauri/target/release/bundle/rpm/*.rpm*
+            apps/zunder-app/src-tauri/target/release/bundle/appimage/*.AppImage*
+
+  # Releases: adds the Linux bundles to the draft the macOS job created,
+  # writes their entries into its latest.json (linux-x86_64 is the AppImage,
+  # the bundle-specific keys -appimage, -deb and -rpm let installed .deb and
+  # .rpm update themselves as such) and publishes the release.
+  publish:
+    name: Release veröffentlichen
+    needs: [macos, linux]
+    if: inputs.tag || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-bundles
+          path: linux
+      - name: Linux-Pakete hochladen, latest.json ergänzen, veröffentlichen
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_ID: ${{ steps.tauri.outputs.releaseId }}
+          REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.macos.outputs.release_id }}
         run: |
-          gh api --method PATCH "repos/${{ github.repository }}/releases/$RELEASE_ID" \
+          set -euo pipefail
+          test -n "$RELEASE_ID"
+          upload() {
+            curl --fail-with-body -sS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary "@$1" \
+              "https://uploads.github.com/repos/$REPO/releases/$RELEASE_ID/assets?name=$(basename "$1")"
+          }
+          mapfile -t files < <(find linux -type f ! -name '*.sig' | sort)
+          test "${#files[@]}" -eq 3
+          # Updater manifest of the macOS job.
+          manifest_id=$(gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" \
+            --jq '.[] | select(.name == "latest.json") | .id')
+          test -n "$manifest_id"
+          gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$manifest_id" > latest.json
+          for f in "${files[@]}"; do
+            url=$(upload "$f" | jq -r .url)
+            upload "$f.sig" > /dev/null
+            case "$f" in
+              *.AppImage) keys=(linux-x86_64 linux-x86_64-appimage) ;;
+              *.deb) keys=(linux-x86_64-deb) ;;
+              *.rpm) keys=(linux-x86_64-rpm) ;;
+            esac
+            for key in "${keys[@]}"; do
+              jq --arg key "$key" --arg url "$url" --rawfile sig "$f.sig" \
+                '.platforms[$key] = {signature: $sig, url: $url}' latest.json > latest.tmp
+              mv latest.tmp latest.json
+            done
+          done
+          jq '.platforms | keys' latest.json
+          gh api --method DELETE "repos/$REPO/releases/assets/$manifest_id"
+          upload latest.json > /dev/null
+          gh api --method PATCH "repos/$REPO/releases/$RELEASE_ID" \
             -F draft=false -f make_latest=true > /dev/null
 
   # iOS on pull requests: builds the app with the share extension for the

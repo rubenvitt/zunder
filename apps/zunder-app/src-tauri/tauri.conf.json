@@ -41,6 +41,14 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "./linux/zunder.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "./linux/zunder.desktop"
+      }
+    },
     "macOS": {
       "entitlements": "./Entitlements.macos.plist"
     },

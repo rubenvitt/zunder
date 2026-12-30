@@ -114,7 +114,12 @@ fn no_zoom_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
+    // First plugin, so a second process ends before anything else starts.
+    #[cfg(any(target_os = "linux", windows))]
+    let builder = tauri::Builder::default().plugin(desktop::single_instance_plugin());
+    #[cfg(not(any(target_os = "linux", windows)))]
+    let builder = tauri::Builder::default();
+    let builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -152,6 +157,15 @@ pub fn run() {
             });
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
+                // An AppImage is not installed: register the login scheme
+                // for it on every start (the .deb and .rpm bring a
+                // .desktop file with the scheme).
+                #[cfg(target_os = "linux")]
+                if app.env().appimage.is_some() {
+                    if let Err(e) = app.deep_link().register_all() {
+                        log::warn!("registering the deep link scheme failed: {e}");
+                    }
+                }
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {
                     for url in event.urls() {

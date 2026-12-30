@@ -62,6 +62,11 @@ log = "0.4"
 tauri-plugin-updater = "2"
 tauri-plugin-autostart = "2"
 
+# Linux/Windows: a deep link (login callback) starts a second process; the
+# plugin hands its URL to the running app and ends it (src/desktop.rs).
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+
 # App Group container shared with the share extension (src/share.rs).
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSString", "NSURL"] }
