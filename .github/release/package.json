@@ -7,7 +7,11 @@
   "dependencies": {
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
+    "@semantic-release/npm": "file:unused-npm-plugin",
     "conventional-changelog-conventionalcommits": "9.3.1",
     "semantic-release": "25.0.9"
+  },
+  "overrides": {
+    "@semantic-release/npm": "$@semantic-release/npm"
   }
 }

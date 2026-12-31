@@ -1,0 +1,9 @@
+{
+  "name": "@semantic-release/npm",
+  "version": "13.2.0",
+  "private": true,
+  "description": "Leerer Platzhalter: Zunder veröffentlicht nichts auf npm. Das echte Plugin brächte ein komplettes npm mit, dessen gebündelte Pakete Dependabot nicht aktualisieren kann.",
+  "type": "module",
+  "exports": "./index.js",
+  "license": "Apache-2.0"
+}
