@@ -1,7 +1,7 @@
 name: App
 
-# Desktop app (macOS, Apple Silicon; Linux x86_64 as .deb, .rpm and
-# AppImage; Windows x64 as NSIS installer). Pull requests that touch the
+# Desktop app (macOS, Apple Silicon; Linux x86_64 and aarch64 as .deb,
+# .rpm and AppImage; Windows x64 as NSIS installer). Pull requests that touch the
 # app, the web UI or zunder-core only build it. A release (release.yml calls
 # this workflow with the tag after every green push to main; a version tag
 # v* pushed by hand starts it directly) builds the macOS app signed with the
@@ -163,20 +163,29 @@ jobs:
           tagName: ${{ env.TAG }}
           releaseName: Zunder __VERSION__
           releaseBody: |
-            Desktop-App für macOS (Apple Silicon), Linux (x86_64: .deb, .rpm, AppImage) und Windows (x64, Installer). Installierte Apps aktualisieren sich selbst.
+            Desktop-App für macOS (Apple Silicon), Linux (x86_64 und ARM64: .deb, .rpm, AppImage) und Windows (x64, Installer). Installierte Apps aktualisieren sich selbst.
 
             ${{ inputs.notes }}
           generateReleaseNotes: ${{ !inputs.notes }}
           releaseDraft: true
 
-  # Linux (x86_64): .deb, .rpm and AppImage. Built on the oldest supported
+  # Linux (x86_64 and aarch64, each on a native runner: AppImages cannot be
+  # cross-built): .deb, .rpm and AppImage. Built on the oldest supported
   # Ubuntu so the binaries run on older glibc as well. Releases sign the
   # bundles for the updater and hand them to the job publish as an
   # artifact (latest.json is written there, after the macOS job, so the two
   # never overwrite each other).
   linux:
-    name: Desktop (Linux)
-    runs-on: ubuntu-22.04
+    name: Desktop (Linux, ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
     env:
       # Empty: build only.
       TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
@@ -196,7 +205,7 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          key: linux
+          key: linux-${{ matrix.arch }}
           workspaces: apps/zunder-app/src-tauri -> target
       - uses: actions/setup-node@v7
         with:
@@ -249,7 +258,7 @@ jobs:
         if: env.TAG != ''
         uses: actions/upload-artifact@v7
         with:
-          name: linux-bundles
+          name: linux-${{ matrix.arch }}-bundles
           if-no-files-found: error
           retention-days: 3
           path: |
@@ -331,7 +340,7 @@ jobs:
           path: apps/zunder-app/src-tauri/target/release/bundle/nsis/*-setup.exe*
 
   # Releases: adds the Linux and Windows bundles to the draft the macOS job
-  # created, writes their entries into its latest.json (linux-x86_64 is the
+  # created, writes their entries into its latest.json (linux-<arch> is the
   # AppImage, the bundle-specific keys -appimage, -deb and -rpm let installed
   # .deb and .rpm update themselves as such; windows-x86_64 and -nsis the
   # installer) and publishes the release.
@@ -363,8 +372,8 @@ jobs:
           }
           mapfile -t files < <(find bundles -type f ! -name '*.sig' | sort)
           printf '%s\n' "${files[@]}"
-          # .AppImage, .deb, .rpm, -setup.exe
-          test "${#files[@]}" -eq 4
+          # .AppImage, .deb, .rpm for x86_64 and aarch64, -setup.exe
+          test "${#files[@]}" -eq 7
           # Updater manifest of the macOS job.
           manifest_id=$(gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" \
             --jq '.[] | select(.name == "latest.json") | .id')
@@ -373,10 +382,19 @@ jobs:
           for f in "${files[@]}"; do
             url=$(upload "$f" | jq -r .url)
             upload "$f.sig" > /dev/null
+            # The file names spell the architecture differently (amd64, arm64,
+            # aarch64); the artifact folder has the updater's name for it.
+            arch=
             case "$f" in
-              *.AppImage) keys=(linux-x86_64 linux-x86_64-appimage) ;;
-              *.deb) keys=(linux-x86_64-deb) ;;
-              *.rpm) keys=(linux-x86_64-rpm) ;;
+              bundles/linux-x86_64-bundles/*) arch=x86_64 ;;
+              bundles/linux-aarch64-bundles/*) arch=aarch64 ;;
+              *-setup.exe) ;;
+              *) echo "::error::Unbekannte Architektur $f"; exit 1 ;;
+            esac
+            case "$f" in
+              *.AppImage) keys=("linux-$arch" "linux-$arch-appimage") ;;
+              *.deb) keys=("linux-$arch-deb") ;;
+              *.rpm) keys=("linux-$arch-rpm") ;;
               *-setup.exe) keys=(windows-x86_64 windows-x86_64-nsis) ;;
               *) echo "::error::Unbekanntes Paket $f"; exit 1 ;;
             esac
